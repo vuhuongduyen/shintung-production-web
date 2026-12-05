@@ -86,3 +86,35 @@ test('closing a parent keeps equal-start child ownership through historical pare
  const closed={...loan,id:'closed-parent',supersedes:loan.id,before:loan,recordedAt:'2026-11-02T01:00:00Z'};
  assert.equal(activeStaffMovement([child,loan,closed],'C1',Date.parse(at('08:00'))).id,child.id);
 });
+
+// Synthetic daily-window regressions; no production names or records.
+const {dailyTransferWindows,dailyTransferAvailability}=await import('../lib/production-daily-transfer.mjs');
+test('daily selection preserves working-hour inbound loans without requiring overnight ownership',()=>{
+ const dates=['2026-12-08','2026-12-09','2026-12-10','2026-12-11','2026-12-12'];
+ const events=dates.map((date,i)=>({...loan,id:'synthetic-parent-'+i,effectiveAt:date+'T08:00:00+07:00',endsAt:date+'T17:00:00+07:00'}));
+ const options={events,employees,line:'B',effectiveAt:events[0].effectiveAt,endsAt:events.at(-1).endsAt};
+ assert.equal(transferStaffCandidates(options).length,10,'legacy continuous semantics retained');
+ const result=dailyTransferAvailability(options);assert.equal(result.allowed.length,12);assert.equal(result.windows.length,5);
+ assert.ok(result.windows.every(w=>w.effectiveAt.slice(0,10)===w.endsAt.slice(0,10)));
+ const changed=dailyTransferAvailability({...options,endsAt:'2026-12-12T17:01:00+07:00'});
+ assert.equal(changed.allowed.length,10);assert.equal(changed.blocked[0].conflicts.length,5);
+ const missing=dailyTransferAvailability({...options,events:events.filter((_,i)=>i!==2)});
+ assert.deepEqual(missing.blocked[0].conflicts.map(c=>c.date),['2026-12-10']);
+});
+test('daily windows enforce bounded dates and same-day times, including week/month/year transitions',()=>{
+ for(const [a,b] of [['bad','bad'],['2026-12-08T17:00:00+07:00','2026-12-12T08:00:00+07:00'],['2026-12-08T08:00:00+07:00','2026-12-07T17:00:00+07:00'],['2026-12-01T08:00:00+07:00','2027-01-02T17:00:00+07:00']])assert.deepEqual(dailyTransferWindows(a,b),[]);
+ assert.equal(dailyTransferWindows('2026-12-01T08:00:00+07:00','2027-01-01T17:00:00+07:00').length,32);
+ assert.deepEqual(dailyTransferWindows('2026-12-31T01:00:00Z','2027-01-02T10:00:00Z').map(w=>w.date),['2026-12-31','2027-01-01','2027-01-02']);
+});
+test('daily Capacity windows, partial-day collisions and corrected absences are checked on each date',()=>{
+ const dates=['2026-12-08','2026-12-09'];
+ const days=dates.map(date=>({date,working:true,hcStart:'08:00',hcEnd:'17:00',ot:false}));
+ const references=[{line:'B',days,input:{dailySchedule:days},roster:dates.map(date=>({date,hc:['C1'],ot:[],hcWindows:{C1:[[480,1020]]}}))}];
+ const options={references,employees:[employees.at(-2)],line:'B',effectiveAt:dates[0]+'T08:00:00+07:00',endsAt:dates[1]+'T17:00:00+07:00'};
+ assert.equal(dailyTransferAvailability(options).allowed.length,1);
+ const absence={id:'SYNTHETIC-ABSENCE',kind:'line-absence',line:'B',employees:['C1'],absenceType:'Đi trễ',effectiveAt:dates[1]+'T08:00:00+07:00',endsAt:dates[1]+'T09:00:00+07:00'};
+ const blocked=dailyTransferAvailability({...options,events:[absence]});
+ assert.deepEqual(blocked.blocked[0].conflicts,[{date:dates[1],reason:'Có ghi nhận Đi trễ trùng giờ'}]);
+ assert.equal(dailyTransferAvailability({...options,events:[absence,{id:'SYNTHETIC-CANCEL',kind:'attendance-cancel',supersedes:absence.id}]}).allowed.length,1);
+ assert.equal(dailyTransferAvailability({...options,employees:[{...employees.at(-2),active:false}]}).allowed.length,0);
+});

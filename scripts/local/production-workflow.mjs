@@ -1,4 +1,5 @@
 import {capacityReadiness} from '../../lib/actual-schedule-readiness.mjs';
+import { dailyTransferAvailability } from '../../lib/production-daily-transfer.mjs';
 import {readEmployeeAttendance} from './hr-attendance-records.mjs';
 import {hrImportActions} from '../../lib/hr-absence-import.mjs';
 import {handleHrAbsenceImport} from './hr-absence-import.mjs';
@@ -591,6 +592,31 @@ async function mutateProductionWorkflowInternal(db, body, actor, catalog = [], r
     if(!from)return {hours:null,staffingIncomplete:true,needsStartedAt:true};
     if(Date.parse(from)>=Date.parse(to))fail("Thời điểm báo công phải sau lần trước hoặc nhập trạm.");
     return {startedAt:from,completedAt:to,...reportCalculation(calendar,events,{transitId:order.id,line:order.line,startedAt:from,completedAt:to,staffingIncomplete:!currentState(events,order,Date.parse(to)).staffingKnown},state.employees.map(p=>({key:p.id,payload:p})))};
+  }
+  if(action==='line-movement'&&body.dailyWindow===true) {
+    const line=upper(body.line),destinationLine=upper(body.destinationLine),employees=[...new Set((body.employees||[]).map(upper))];
+    const reason=String(body.reason||'').trim();
+    const lines=new Set(['A','B',...state.employees.map(p=>upper(p.line)).filter(Boolean)]);
+    if(!canManage(actor)||!permitted(actor,destinationLine))fail('Không có quyền chuyển Line.',403);
+    if(!lines.has(line)||!['A','B'].includes(destinationLine)||line===destinationLine||!employees.length||!reason||body.directoryAssignment)fail('Chọn Line nguồn, Line nhận, nhân viên và lý do hợp lệ.');
+    const active=effectiveAttendance(events,true);
+    const availability=dailyTransferAvailability({references:state.approvedSchedules,events:active,employees:state.employees,line,effectiveAt:body.effectiveAt,endsAt:body.endsAt});
+    if(!availability.windows.length)fail('Chọn tối đa 32 ngày; giờ kết thúc phải sau giờ bắt đầu trong mỗi ngày.');
+    for(const id of employees){
+      if(availability.allowed.some(p=>upper(p.id)===id))continue;
+      const blocked=availability.blocked.find(p=>upper(p.id)===id);
+      const detail=blocked?.conflicts.map(c=>`${c.date.split('-').reverse().join('/')} — ${c.reason}`).join('; ');
+      fail(`${blocked?.name||id} (${id}): ${detail||'Nhân viên không hoạt động hoặc không thuộc Line nguồn trong khoảng đã chọn.'} Chưa lưu ngày nào.`,409);
+    }
+    const items=availability.windows.map(window=>({id:crypto.randomUUID(),kind:'line-movement',sourceId:null,line,destinationLine,employees,count:employees.length,
+      employeeDetails:eventEmployees({employees},state.employees),effectiveAt:new Date(window.effectiveAt).toISOString(),endsAt:new Date(window.endsAt).toISOString(),
+      parentMovementIds:active.filter(e=>['transfer','line-movement'].includes(e.kind)&&e.destinationLine===line&&e.employees?.some(id=>employees.includes(upper(id)))&&Date.parse(e.effectiveAt)<Date.parse(window.endsAt)&&(!e.endsAt||Date.parse(e.endsAt)>Date.parse(window.effectiveAt))).map(e=>e.id),
+      approved:true,reason,recordedAt:now,actor:actor.login,requestIdempotency:requestId||undefined}));
+    const updated=effectiveAttendance([...events,...items]);
+    const changes=state.reports.filter(r=>canRecalculateReport(r)&&items.some(item=>affectedReport(item,r,events))).map(r=>({reportId:r.id,before:r.hours??null,after:reportCalculation(calendar,updated,r,[]).hours}));
+    const audit=adjustmentEvents(changes,items[0],'Chuyển Line từng ngày · tự tính lại giờ báo công',items.map(e=>e.id));
+    await commit(db,actor,now,[...items,...audit]);
+    return {event:items[0],events:items,recordedDays:items.length,affected:changes.length};
   }
   if(["attendance-cancel","attendance-edit","line-movement"].includes(action)) {
     let event, affected;

@@ -1,5 +1,6 @@
 "use client";
 import {scheduleReadinessMessage} from "../lib/actual-schedule-readiness.mjs";
+import { dailyTransferAvailability } from '../lib/production-daily-transfer.mjs';
 import {useActualScheduleViewFields} from "../lib/actual-schedule-view-state";
 import {actualCleaningLimit,cleaningLimitError} from '../lib/actual-cleaning-limit.mjs';
 import {moveCleaningDate} from '../lib/actual-cleaning-date.mjs';
@@ -18,7 +19,7 @@ import { useEffect, useMemo, useState } from "react";
 import HeadcountDetails from "./headcount-details";
 import {scheduleHeadcount} from "../lib/production-schedule-headcount.mjs";
 import { eventEmployees } from "../lib/production-event-employees.mjs";
-import { effectiveAttendance, eligibleStaff, hasApprovedLeave, transferStaffCandidates } from "../lib/production-attendance.mjs";
+import { effectiveAttendance, eligibleStaff, hasApprovedLeave } from "../lib/production-attendance.mjs";
 import CapacityEmployeePicker from "./capacity-employee-picker";
 import HrAttendanceEntry from "./hr-attendance-entry";
 import ActualLaborEdit from "./actual-labor-edit";
@@ -102,7 +103,8 @@ export default function ActualWorkSchedule({viewKey="default",week,setWeek,line,
       const part=day.ot&&startMinute>=Number((day.otStart||"17:30").slice(0,2))*60+Number((day.otStart||"17:30").slice(3))?"ot":"hc";
       return eligibleStaff({reference,events,employees,line,date,at:startMinute,part}).allowed.some((row:Row)=>row.id===person.id);
     })):(available?.allowed||[]);
-  const transferCandidates=useMemo(()=>tab==='Chuyển Line'?transferStaffCandidates({references:approvedSchedules,events,employees,line:sourceLine,effectiveAt:`${leaveStart}:00+07:00`,endsAt:`${leaveEnd}:00+07:00`}):[],[tab,approvedSchedules,events,employees,sourceLine,leaveStart,leaveEnd]);
+  const transferAvailability=useMemo(()=>tab==='Chuyển Line'?dailyTransferAvailability({references:approvedSchedules,events,employees,line:sourceLine,effectiveAt:`${leaveStart}:00+07:00`,endsAt:`${leaveEnd}:00+07:00`}):{windows:[],allowed:[],blocked:[]},[tab,approvedSchedules,events,employees,sourceLine,leaveStart,leaveEnd]);
+  const transferCandidates=transferAvailability.allowed;
   const recallCandidates=useMemo(()=>tab==='Thu hồi nhân sự'?staffRecallCandidates({references:approvedSchedules,events,employees,effectiveAt:`${leaveStart}:00+07:00`,endsAt:`${leaveEnd}:00+07:00`,homeLine:locked?line:''}):[],[tab,approvedSchedules,events,employees,leaveStart,leaveEnd,locked,line]);
   const recallSelection=leavePeople.filter(id=>recallCandidates.some(person=>person.id===id));
   const transferableSelection=leavePeople.filter(id=>transferCandidates.some(person=>person.id===id));
@@ -161,7 +163,7 @@ export default function ActualWorkSchedule({viewKey="default",week,setWeek,line,
       {approved&&tab==='Phụ kho'&&<WarehouseDuty key={`${week}:${line}`} week={week} line={line} employees={employees} events={events} allowed={canLaborManage} busy={busy} save={save}/>}
       {canAttendance&&approved&&!["Nghỉ","Đi trễ","Về sớm","Đi trễ, về sớm","Phụ kho"].includes(tab)&&<form onInvalid={notifyInvalidAction} className="actual-line-leave" onSubmit={e=>{e.preventDefault();if(!approved||!leavePeople.length||!canAttendance||!tabs.includes(selectedTab))return;
         if(tab==='Thu hồi nhân sự'){if(recallSelection.length!==leavePeople.length){notifyActionFailure('Danh sách đã thay đổi. Chọn lại nhân viên cần thu hồi.');return;}void save({action:'staff-recall',employees:leavePeople,effectiveAt:new Date(`${leaveStart}:00+07:00`).toISOString(),endsAt:new Date(`${leaveEnd}:00+07:00`).toISOString(),requestIdempotency:productionRequestId()}).then(ok=>{if(ok)setLeavePeople([]);});return;}
-        if(tab==='Chuyển Line'){if(transferableSelection.length!==leavePeople.length)return;void save({action:'line-movement',line:sourceLine,destinationLine:line,employees:leavePeople,effectiveAt:new Date(`${leaveStart}:00+07:00`).toISOString(),endsAt:new Date(`${leaveEnd}:00+07:00`).toISOString(),reason:tab,requestIdempotency:productionRequestId()}).then(ok=>{if(ok){setLeavePeople([]);}});return;}
+        if(tab==='Chuyển Line'){if(transferableSelection.length!==leavePeople.length)return;void save({action:'line-movement',dailyWindow:true,line:sourceLine,destinationLine:line,employees:leavePeople,effectiveAt:new Date(`${leaveStart}:00+07:00`).toISOString(),endsAt:new Date(`${leaveEnd}:00+07:00`).toISOString(),reason:tab,requestIdempotency:productionRequestId()}).then(ok=>{if(ok){setLeavePeople([]);}});return;}
         void save({action:tab==='Có mặt'?'attendance-override':'line-absence',line,absenceType:tab,openArrival:tab==='Đi trễ'&&openArrival,employees:leavePeople,requestIdempotency:productionRequestId(),effectiveAt:new Date(`${leaveStart}:00+07:00`).toISOString(),endsAt:new Date(`${leaveEnd}:00+07:00`).toISOString(),...(tab==='Nghỉ'?{dateTo:leaveToDate}:{}),reason:tab==='CV khác'?otherWorkNote:tab}).then(ok=>{if(ok){setLeavePeople([]);}});
       }}>
         <div className="actual-entry-row">
@@ -176,6 +178,11 @@ export default function ActualWorkSchedule({viewKey="default",week,setWeek,line,
         </div>
         {tab==='Thu hồi nhân sự'&&<FeedbackActionButton type="button" disabled={busy} disabledExplanation="Đang xử lý. Vui lòng chờ hoàn tất rồi thử lại." onClick={()=>{setLeavePeople([]);setTab('Phụ kho');}}>Hủy</FeedbackActionButton>}
         <p className="actual-record-hint">Chọn nhân viên và thời gian, sau đó bấm <b>{tab==='Thu hồi nhân sự'?'Gửi yêu cầu thu hồi':'Ghi nhận'}</b> để lưu.</p>
+        {tab==='Chuyển Line'&&<div className="actual-range-note">
+          <p>Giờ bắt đầu và kết thúc áp dụng riêng cho từng ngày (tối đa 32 ngày). Hết giờ mỗi ngày, nhân viên trở về Line nguồn. Lưu toàn bộ cùng lúc; nếu có ngày không hợp lệ thì chưa lưu ngày nào.</p>
+          {!transferAvailability.windows.length&&<p role="alert">Chọn khoảng ngày tối đa 32 ngày và giờ kết thúc sau giờ bắt đầu trong mỗi ngày.</p>}
+          {transferAvailability.blocked.length>0&&<details><summary>Nhân viên chưa đủ điều kiện cho toàn bộ khoảng ngày ({transferAvailability.blocked.length})</summary><ul>{transferAvailability.blocked.map((person:Row)=><li key={person.id}>{person.name} ({person.id}): {person.conflicts.map((c:Row)=>`${c.date.split('-').reverse().join('/')} — ${c.reason}`).join('; ')}</li>)}</ul></details>}
+        </div>}
         {tab==='Thu hồi nhân sự'&&!recallCandidates.length&&<p>Chưa có nhân viên đã phân bổ phù hợp trong khoảng thời gian này.</p>}
         {tab==='Nghỉ'&&leaveRange.length>1&&<p className="actual-range-note">Đăng ký một lần cho {leaveRange.length} ngày; ngày không làm việc được bỏ qua. Giờ bắt đầu và kết thúc áp dụng cho mỗi ngày.</p>}
         {!['Chuyển Line','Thu hồi nhân sự'].includes(tab)&&!lineCandidates.length&&<p>Khoảng ngày này chưa có nhân viên phù hợp trong lịch được duyệt.</p>}
