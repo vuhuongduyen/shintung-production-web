@@ -272,3 +272,6 @@ Object.assign(chinese,{"Đi trễ, về sớm":"遲到／早退"});
 
 Object.assign(english,{"Đang đọc và lưu file…":"Reading and saving file…","Kết quả nhập Excel":"Excel import results","Giờ vắng tính theo lịch, loại các khoảng nghỉ.":"Absence follows the schedule, excluding breaks.","Chưa nhận diện":"Unrecognized","Chưa xác nhận lưu; kiểm tra Hủy lần nhập trước khi tải lại.":"Save not confirmed; check Cancel import history before uploading again."});
 Object.assign(chinese,{"Đang đọc và lưu file…":"正在讀取並儲存檔案…","Kết quả nhập Excel":"Excel 匯入結果","Giờ vắng tính theo lịch, loại các khoảng nghỉ.":"缺勤依排班計算，扣除休息時間。","Chưa nhận diện":"尚未識別","Chưa xác nhận lưu; kiểm tra Hủy lần nhập trước khi tải lại.":"尚未確認儲存；再次上傳前請先查看取消匯入記錄。"});
+
+Object.assign(english,{'Nhập Excel':'Import Excel'});
+Object.assign(chinese,{'Nhập Excel':'匯入 Excel'});

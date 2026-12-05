@@ -179,3 +179,17 @@ test('actual batch review requires both API confirmation rights and menu confirm
   assert.equal(requests,0);assert.equal(refreshes,0);assert.deepEqual(busy,[true,false]);
  }
 });
+
+test('HR Excel picker avoids export classification and retains attendance capability gate',()=>{
+ const actor={kind:'account',grants:['Quản lý sản xuất / Lịch SX thực tế / Ghi vắng mặt']};
+ for(const label of ['Nhập Excel','Import Excel','匯入 Excel']){
+  assert.equal(helper.exports.isDataExportAction(label),false);
+  assert.equal(workspacePermission(actor)('HrAttendanceEntry',label),true);
+ }
+ assert.equal(workspacePermission(actor)('HrAttendanceEntry','Xuất Excel'),false);
+ const component=read('components/hr-absence-import.tsx');
+ assert.match(component,/allowed\?\[/);
+ assert.match(component,/disabled=busy\|\|working\|\|!allowed/);
+ assert.match(component,/onClick:\(\)=>file.current\?\.click\(\).*t\('Nhập Excel'\)/);
+ assert.match(read('scripts/local/hr-absence-import.mjs'),/actor\?\.line.*Ghi vắng mặt/);
+});
