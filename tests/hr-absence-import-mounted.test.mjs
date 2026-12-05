@@ -37,11 +37,11 @@ test('cancel chooser has no side effect; impact and reason are required; cancel 
   const reason=m.host.querySelector('input:not([type=file])');await act(async()=>{Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(reason,'Chọn nhầm file');reason.dispatchEvent(new Event('input',{bubbles:true}));});assert.equal(confirm.disabled,false);await click(confirm);assert.match(m.host.textContent,/Bản ghi đã sửa/);assert.ok(button(m.host,'Xác nhận hủy lần nhập'));
  }finally{await m.close();}
 });
-test('without HR permission import and cancellation controls are absent and mounting never calls API',async()=>{globalThis.fetch=()=>{throw Error('No request on mount');};const m=await mount(false);try{assert.equal(button(m.host,'Tải file Excel'),undefined);assert.equal(button(m.host,'Hủy lần nhập'),undefined);}finally{await m.close();}});
+test('without HR permission import and cancellation controls are absent and mounting never calls API',async()=>{globalThis.fetch=()=>{throw Error('No request on mount');};const m=await mount(false);try{assert.equal(button(m.host,'Nhập Excel'),undefined);assert.equal(button(m.host,'Hủy lần nhập'),undefined);}finally{await m.close();}});
 
 test('HR toolbar keeps month and back before adjacent Excel actions',async()=>{
  const {toolbar}=await vite.ssrLoadModule('/components/standard-toolbar/StandardToolbar.tsx');
  const m=await mount(true,[toolbar.field('Tháng ghi nhận',[toolbar.input({type:'month',value:'2026-11',readOnly:true})]),toolbar.action({onClick(){}},'Quay lại',true,'back')]);try{
- assert.deepEqual([...m.host.querySelectorAll('[data-standard-toolbar=HrAttendanceEntry] input,[data-standard-toolbar=HrAttendanceEntry] button')].map(n=>n.tagName==='INPUT'?'month':n.textContent.trim()),['month','Quay lại','Tải file Excel','Hủy lần nhập']);
+ assert.deepEqual([...m.host.querySelectorAll('[data-standard-toolbar=HrAttendanceEntry] input,[data-standard-toolbar=HrAttendanceEntry] button')].map(n=>n.tagName==='INPUT'?'month':n.textContent.trim()),['month','Quay lại','Nhập Excel','Hủy lần nhập']);
  }finally{await m.close();}
 });

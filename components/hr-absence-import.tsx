@@ -31,7 +31,7 @@ export default function HrAbsenceImport({month,allowed,busy,items,t}:{month:stri
  const changed=()=>window.dispatchEvent(new CustomEvent('onspa-production-updated'));
  return <>
   <StandardToolbar preserveOrder name="HrAttendanceEntry" items={[...items,...(allowed?[
-   toolbar.action({disabled,disabledExplanation:t('Đang xử lý dữ liệu.'),onClick:()=>file.current?.click()},t('Tải file Excel')),
+   toolbar.action({disabled,disabledExplanation:t('Đang xử lý dữ liệu.'),onClick:()=>file.current?.click()},t('Nhập Excel')),
    toolbar.action({disabled,disabledExplanation:t('Đang xử lý dữ liệu.'),onClick:()=>void loadHistory()},t('Hủy lần nhập'))]:[])]}/>
   <input ref={file} hidden type="file" accept=".xlsx" onChange={e=>{void choose(e.target.files?.[0]);e.target.value='';}}/>
   {message&&<p role="status">{message}</p>}
