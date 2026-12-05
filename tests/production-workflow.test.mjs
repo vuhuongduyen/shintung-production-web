@@ -710,3 +710,34 @@ test('schedule cleaning revalidates initial actual staffing before writes, prese
  await assert.rejects(()=>mutateProductionWorkflow(db,{...body,version:1,days:revised},manager),e=>e.status===409&&e.message.includes('đầu ca (1)'));assert.deepEqual(await snapshot(),before);
 
 }));
+
+test('daily Line transfer saves all days atomically, replays safely, returns overnight and keeps legacy rows',()=>withDb(async db=>{
+ const employee={id:'SYNTHETIC-DAILY',name:'Nhân viên thử chuyển ngày',line:'C',active:true};
+ await db.prepare('INSERT INTO app_records VALUES(?,?,?,?,?)').bind('employees',employee.id,JSON.stringify(employee),'TEST','test').run();
+ const dates=['2026-09-24','2026-09-25','2026-09-26'];
+ const parents=dates.map((date,i)=>({id:'SYNTHETIC-PARENT-'+i,kind:'line-movement',line:'C',destinationLine:'B',employees:[employee.id],effectiveAt:date+'T08:00:00+07:00',endsAt:date+'T17:00:00+07:00',approved:true}));
+ for(const p of parents)await db.prepare('INSERT INTO app_records VALUES(?,?,?,?,?)').bind('production_event',p.id,JSON.stringify(p),'TEST','test').run();
+ const body={action:'line-movement',dailyWindow:true,line:'B',destinationLine:'A',employees:[employee.id],effectiveAt:parents[0].effectiveAt,endsAt:parents.at(-1).endsAt,reason:'Synthetic daily transfer',requestIdempotency:'synthetic-daily-transfer-001'};
+ const before=await records(db);
+ await assert.rejects(mutateProductionWorkflow(db,body,worker),{status:403});
+ await assert.rejects(mutateProductionWorkflow(db,{...body,dailyWindow:false},manager),{status:409});
+ await assert.rejects(mutateProductionWorkflow(db,{...body,endsAt:'2026-09-27T17:00:00+07:00'},manager),e=>e.status===409&&e.message.includes('27/09/2026'));
+ assert.deepEqual(await records(db),before,'invalid last day must not save valid earlier days');
+ const saved=await mutateProductionWorkflow(db,body,manager);assert.equal(saved.recordedDays,3);
+ assert.deepEqual(saved.events.map(e=>e.parentMovementIds),parents.map(p=>[p.id]));
+ const {activeStaffMovement}=await import('../lib/production-attendance.mjs');
+ const events=(await readProductionWorkflow(db,manager)).events;
+ for(const date of dates){
+  assert.equal(activeStaffMovement(events,employee.id,Date.parse(date+'T09:00:00+07:00')).destinationLine,'A');
+  assert.equal(activeStaffMovement(events,employee.id,Date.parse(date+'T17:00:00+07:00')),undefined);
+ }
+ const rows=await records(db);assert.equal((await mutateProductionWorkflow(db,body,manager)).replayed,true);assert.deepEqual(await records(db),rows);
+ for(const row of before)assert.deepEqual(rows.find(r=>r.entity===row.entity&&r.record_key===row.record_key),row,'historical record untouched');
+ await assert.rejects(mutateProductionWorkflow(db,{...body,requestIdempotency:'synthetic-daily-transfer-002'},manager),{status:409});
+ assert.deepEqual(await records(db),rows);
+ // Each new day remains editable/cancellable through the existing audited path.
+ await mutateProductionWorkflow(db,{action:'attendance-cancel',attendanceId:saved.events[1].id,reason:'Synthetic cancellation'},manager);
+ const after=(await readProductionWorkflow(db,manager)).events;
+ assert.equal(activeStaffMovement(after,employee.id,Date.parse(dates[1]+'T09:00:00+07:00')).destinationLine,'B');
+ assert.equal(activeStaffMovement(after,employee.id,Date.parse(dates[0]+'T09:00:00+07:00')).destinationLine,'A');
+}));
