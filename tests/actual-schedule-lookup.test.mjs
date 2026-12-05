@@ -152,3 +152,27 @@ test('recall button opens shared 24h form, multi-select submits bounded window w
  await click(button(t,'Xóa lọc'));assert.match(results(m.host),/B_KHO/);
  }finally{await m.close();}
 });
+
+test('multi-day transfer picker includes daily borrowed staff, explains blocked dates and submits daily mode once',async()=>{
+ const dates=['2026-11-02','2026-11-03'];
+ const loanEvents=dates.map((date,i)=>({id:'SYNTHETIC-LOAN-'+i,kind:'line-movement',line:'C',destinationLine:'B',employees:['SYNTHETIC-C'],effectiveAt:date+'T08:00:00+07:00',endsAt:date+'T17:00:00+07:00'}));
+ const calls=[];
+ const m=await mount(Schedule,{...props,hr:false,events:loanEvents,employees:[...people,{id:'SYNTHETIC-C',name:'Nhân viên mượn thử',line:'C',active:true}],save:async body=>{calls.push(body);return true;}});
+ try{
+  await click(button(m.host,'Chuyển Line'));
+  await choose(m.host.querySelector('[aria-label="Line nguồn chuyển người"]'),'B');
+  const form=m.host.querySelector('form.actual-line-leave');
+  await change(form.querySelectorAll('input[type=date]')[0],dates[0]);
+  await change(form.querySelectorAll('input[type=date]')[1],dates[1]);
+  await change(form.querySelector('[aria-label="Từ giờ 24h"]'),'08:00');
+  await change(form.querySelector('[aria-label="Đến giờ 24h"]'),'17:00');
+  await click(form.querySelector('[aria-label="Chọn nhân viên"]'));
+  const label=[...document.querySelectorAll('label')].find(n=>n.textContent.includes('Nhân viên mượn thử'));
+  assert.ok(label,'daily inbound employee remains available across both days');
+  await click(label.querySelector('input'));
+  await act(async()=>form.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true})));
+  assert.equal(calls.length,1);assert.equal(calls[0].dailyWindow,true);assert.deepEqual(calls[0].employees,['SYNTHETIC-C']);
+  await m.render({...props,hr:false,events:loanEvents.slice(0,1),employees:[...people,{id:'SYNTHETIC-C',name:'Nhân viên mượn thử',line:'C',active:true}],save:async()=>true});
+  assert.match(m.host.textContent,/03\/11\/2026 — Không có đủ thời gian tại Line B/);
+ }finally{await m.close();}
+});

@@ -194,3 +194,12 @@ Thêm hai nút trong màn HR, xem trước/đối chiếu và lưu một giao d�
 - Synthetic regression coverage: historical interval insertion, later/current rates, source history immutability, report basis preservation, same-day updates, future dates, concurrent writes/history changes, direct/PDF forms, and scoped missing-rate display. TypeScript and production build passed.
 - MAIN source inspected: v854 / 128595acf5d23bff48539c5e27f5cb8932e76848; PR base staging 1cd7216cc286f35bb1e84edf6d9a56539885f599. No production data writes, migration, merge or deployment. Real-browser acceptance of the changed code and post-deployment full data comparison remain pending.
 - Coordination: PR13 also touches the Worker/local API containers. Apply only the labor-hours route delta; do not replace whole MAIN API files with staging copies.
+
+## 2026-12-05 — Chuyển Line nhiều ngày theo giờ từng ngày (ứng viên PR)
+
+- Nhập mới trong Lịch SX thực tế dùng khung giờ riêng mỗi ngày, tối đa 32 ngày. Giữ nguyên ngữ nghĩa khoảng liên tục của bản ghi/API cũ; không chuyển đổi dữ liệu đã lưu.
+- Client và server cùng kiểm điều kiện từng ngày; giao diện ghi rõ nhân viên/ngày bị vướng. Server kiểm lại quyền, lịch và nhân viên, lưu toàn bộ sự kiện từng ngày bằng cơ chế giao dịch/cursor hiện có; gửi lại cùng mã thao tác không tạo thêm bản ghi. Sửa/hủy từng ngày dùng đường lịch sử hiện có.
+- Phạm vi: component lịch thực tế, helper mới, nhánh ghi line-movement trong workflow; không đổi schema, D1/R2, auth, cache hoặc API container. Hai tài liệu thiết kế 23/09 được AGENTS dẫn tới không có trong source hiện tại; dựa trên yêu cầu mới và logic đang chạy.
+- Base staging 20c7542; MAIN v855, GitHub main d61bf60 có thay đổi riêng (gồm cảnh báo bước lập lịch). PR8/13 đang mở không trùng tệp chức năng của bản sửa. Khi promotion phải ghép delta, không thay nguyên tệp MAIN bằng staging.
+- Đã tái hiện lỗi trên MAIN bằng thao tác chỉ đọc; chưa QA bản sửa trên web thử, chưa đối chiếu toàn bộ phiếu thật. Chỉ kiểm ghi trên dữ liệu tổng hợp trong DB thử cô lập. Không merge/deploy hoặc sửa dữ liệu thật trong PR này.
+- Kiểm local: 12 kiểm logic chuyển Line, 30 kiểm workflow (29 đạt lượt đầu; test mới sửa khóa đối chiếu fixture record_key rồi đạt khi chạy lại), 10 kiểm giao diện mounted và 24 CI-contract đạt. TypeScript và build đạt. Mounted dùng DOM giả lập, không thay nghiệm thu trình duyệt/web thử. CI GitHub còn chờ khi tạo PR.
