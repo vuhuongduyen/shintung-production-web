@@ -160,6 +160,22 @@ Object.assign(chinese,{"Ghi nhận chấm công": "出勤登錄", "Lưu ghi nh�
 
 Object.assign(english,{"Tháng ghi nhận": "Entry month", "Hạn ghi nhận": "Entry deadline", "Đã ghi nhận trong tháng": "Recorded this month", "Xóa dòng": "Delete row", "Chọn khoảng ngày hợp lệ trong tháng đang nhập.": "Choose valid dates within the entry month.", "Ngày được chọn chưa có lịch được duyệt. Kiểm tra Capacity trước khi lưu.": "The selected date has no approved schedule. Check Capacity before saving.", "Tháng này đã hết hạn ghi nhận. Hạn là hết ngày 10 tháng sau.": "This month is closed. The deadline is the end of day 10 of the following month.", "Dòng đã lưu không gửi lại. Dùng Sửa hoặc Hủy bản ghi tại bảng Đã ghi nhận trong tháng.": "Saved rows are not resubmitted. Use Edit or Cancel record in Recorded this month."});
 Object.assign(chinese,{"Tháng ghi nhận": "登錄月份", "Hạn ghi nhận": "登錄截止日", "Đã ghi nhận trong tháng": "本月已登錄", "Xóa dòng": "刪除列", "Chọn khoảng ngày hợp lệ trong tháng đang nhập.": "請選擇登錄月份內的有效日期。", "Ngày được chọn chưa có lịch được duyệt. Kiểm tra Capacity trước khi lưu.": "所選日期尚無核准排程，請先檢查產能排程再儲存。", "Tháng này đã hết hạn ghi nhận. Hạn là hết ngày 10 tháng sau.": "本月份已截止登錄，期限為次月10日結束。", "Dòng đã lưu không gửi lại. Dùng Sửa hoặc Hủy bản ghi tại bảng Đã ghi nhận trong tháng.": "已儲存列不再重送。請使用本月已登錄表格的修改或取消紀錄。"});
+Object.assign(english,{
+ 'Ngày phụ kho':'Warehouse duty date','Chỉ xem':'View only','Ghi nhận phụ kho theo ngày':'Daily warehouse duty',
+ 'Mỗi lần lưu một ngày. Được nhập bù tối đa 2 ngày.':'Save one date at a time, up to two days back.',
+ 'Lưu hoặc hủy thay đổi trước khi đổi ngày.':'Save or discard changes before switching dates.',
+ 'Không được ghi trước ngày phụ kho.':'Future warehouse duty dates cannot be entered.',
+ 'Chỉ được nhập bù phụ kho trong 2 ngày sau ngày làm việc.':'Warehouse duty can only be entered up to two days after the work date.',
+ 'Đã lưu phụ kho cho ngày đã chọn.':'Warehouse duty saved for the selected date.'
+});
+Object.assign(chinese,{
+ 'Ngày phụ kho':'倉庫支援日期','Chỉ xem':'僅供查看','Ghi nhận phụ kho theo ngày':'按日登記倉庫支援',
+ 'Mỗi lần lưu một ngày. Được nhập bù tối đa 2 ngày.':'每次儲存一天，最多可補登前兩天。',
+ 'Lưu hoặc hủy thay đổi trước khi đổi ngày.':'切換日期前請先儲存或取消變更。',
+ 'Không được ghi trước ngày phụ kho.':'不可預先登記倉庫支援。',
+ 'Chỉ được nhập bù phụ kho trong 2 ngày sau ngày làm việc.':'倉庫支援僅可於工作日後兩天內補登。',
+ 'Đã lưu phụ kho cho ngày đã chọn.':'已儲存所選日期的倉庫支援紀錄。'
+});
 Object.assign(english,{'Người trực tuần':'Weekly assignee','Người phụ kho':'Warehouse helper','Áp dụng cả tuần':'Apply to week','Giờ thực tế':'Actual time','Lịch trực phụ kho theo tuần':'Weekly warehouse duty','Phụ kho từ giờ':'Warehouse start time','Phụ kho đến giờ':'Warehouse end time','Chờ duyệt giờ công':'Pending hours approval','Đã lưu lịch phụ kho. Khoảng giờ chưa đủ được giữ để nhập tiếp.':'Warehouse duty saved. Incomplete times are kept for later entry.','Chưa lưu được lịch phụ kho. Dữ liệu đang nhập vẫn được giữ.':'Could not save warehouse duty. Your entries are retained.','Xếp người trước, nhập giờ sau. Chỉ tính phụ kho khi đủ Từ giờ – Đến giờ. Sửa giờ đã ghi tại Biến động đã ghi.':'Assign people first, enter times later. Only complete intervals count. Edit recorded times in the recorded changes table.'});
 Object.assign(chinese,{'Người trực tuần':'本週值班人員','Người phụ kho':'倉庫支援人員','Áp dụng cả tuần':'套用整週','Giờ thực tế':'實際時間','Lịch trực phụ kho theo tuần':'每週倉庫支援排班','Phụ kho từ giờ':'倉庫支援開始時間','Phụ kho đến giờ':'倉庫支援結束時間','Chờ duyệt giờ công':'待審核工時','Đã lưu lịch phụ kho. Khoảng giờ chưa đủ được giữ để nhập tiếp.':'已儲存倉庫支援排班。未完整的時間可稍後補填。','Chưa lưu được lịch phụ kho. Dữ liệu đang nhập vẫn được giữ.':'無法儲存倉庫支援排班，已保留輸入內容。','Xếp người trước, nhập giờ sau. Chỉ tính phụ kho khi đủ Từ giờ – Đến giờ. Sửa giờ đã ghi tại Biến động đã ghi.':'先排人員，後填時間。起訖時間完整才計算支援工時。請在已記錄異動中修改已記錄時間。'});
 Object.assign(english,{'08:00 – 08:00 là giờ mặc định, chưa tính phụ kho. Nhập giờ kết thúc sau giờ bắt đầu rồi lưu ghi nhận.':'08:00 – 08:00 is the default and does not count as warehouse work. Enter a later end time and save.','Đã bỏ phân công ngày này. Bấm Lưu ghi nhận để lưu.':'This day’s assignment has been cleared. Save entries to apply.'});
