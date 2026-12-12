@@ -1,3 +1,4 @@
+import {attendanceSaveMessage} from '../lib/attendance-save-message.mjs';
 import {postProductionCommand} from '../lib/production-command.mjs';
 import {quickLinePermissions} from '../lib/user-permission-profiles.mjs';
 import {productionMenuRights,hasMenuPermission,productionMenus} from '../lib/menu-action-access.mjs';
@@ -113,7 +114,7 @@ test('actual production guard preserves explicit work grants and quick-Line gran
  ])assert.equal(executable(expression,{mode:'work',data:{rights:{...productionMenuRights(session),manager,hr:hasMenuPermission(session,productionMenus.schedule,['Ghi vắng mặt'])}},canUseProduction:workspacePermission(session)}),expected);
  assert.equal(executable(expression,{mode:'schedule',data:{rights:{manager:true,work:false}}}),true);
  assert.equal(executable(expression,{mode:'work',data:{rights:{manager:true,work:false}}}),false);
- let network=0;const ask=executable(declared(read('components/production-management.tsx'),'ask'),{postProductionCommand,canMutateProduction:false,clearMessage:()=>{},data:{rights:{hr:true}},denyProduction:()=>{throw Error('HR incorrectly denied');},setBusy:()=>{},setMessage:()=>{},fetch:async()=>{network++;throw Error('synthetic endpoint');}});
+ let network=0;const ask=executable(declared(read('components/production-management.tsx'),'ask'),{attendanceSaveMessage,postProductionCommand,canMutateProduction:false,clearMessage:()=>{},data:{rights:{hr:true}},denyProduction:()=>{throw Error('HR incorrectly denied');},setBusy:()=>{},setMessage:()=>{},fetch:async()=>{network++;throw Error('synthetic endpoint');}});
  for(const action of ['line-absence','attendance-override','attendance-correction','attendance-cancel','attendance-edit'])await ask({action});
  assert.equal(network,5);
 });
