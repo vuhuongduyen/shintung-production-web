@@ -1,9 +1,9 @@
+import {assertDutyDate} from '../../lib/warehouse-duty-window.mjs';
 import {warehouseHelpers,dutyDates,latestDuty,dutyRows} from '../../lib/warehouse-duty.mjs';
 import {effectiveAttendance,transferStaffCandidates} from '../../lib/production-attendance.mjs';
 const fail=(message,status=422)=>{throw Object.assign(new Error(message),{status});};
 const validTime=s=>/^([01]\d|2[0-3]):[0-5]\d$/.test(s);
-// Plans and unfinished intervals never become attendance deductions. All six
-// days and completed attendance events are committed by the caller atomically.
+// Rebuild the weekly display from stored days plus exactly one submitted day.
 export function buildWarehouseDuty({body,state,actor,now,canManage,permitted,affectedReport}){
  if(!canManage(actor))fail('Chỉ QLSX được xếp lịch và ghi nhận phụ kho.',403);
  const {week,line}=body;
@@ -12,10 +12,14 @@ export function buildWarehouseDuty({body,state,actor,now,canManage,permitted,aff
  const old=latestDuty(state.events,week,line);
  if((body.expectedId||null)!==(old?.id||null))fail('Lịch phụ kho đã thay đổi. Tải lại trước khi lưu.',409);
  const dates=dutyDates(week),active=effectiveAttendance(state.events,true),before=dutyRows(state.events,week,line,active);
- if(!Array.isArray(body.rows)||body.rows.length<6||body.rows.length>120||new Set(body.rows.map(r=>r.date)).size!==6||body.rows.some(r=>!dates.includes(r.date)))fail('Lịch cần đủ sáu ngày từ Thứ Hai đến Thứ Bảy.');
+ if(!Array.isArray(body.rows)||!body.rows.length||body.rows.length>120)fail('Chọn một ngày phụ kho để lưu.');
+ const date=body.rows[0]?.date;
+ if(!dates.includes(date)||body.rows.some(row=>row?.date!==date))fail('Mỗi lần chỉ lưu phụ kho cho một ngày trong tuần đang xem.');
+ assertDutyDate(date);
+ const untouched=before.filter(row=>row.date!==date);
  const ids=body.rows.map(r=>String(r.rowId||r.date));
- if(new Set(ids).size!==ids.length||ids.some(id=>!/^[-a-zA-Z0-9]{1,80}$/.test(id)))fail('Dòng phụ kho không hợp lệ hoặc bị trùng.');
- if(before.some(r=>r.attendanceId&&!ids.includes(r.rowId)))fail('Dùng Hủy để hủy khoảng phụ kho đã ghi nhận.',409);
+ if(new Set(ids).size!==ids.length||ids.some(id=>!/^[-a-zA-Z0-9]{1,80}$/.test(id)||untouched.some(row=>row.rowId===id)))fail('Dòng phụ kho không hợp lệ hoặc bị trùng.');
+ if(before.some(r=>r.date===date&&r.attendanceId&&!ids.includes(r.rowId)))fail('Dùng Hủy để hủy khoảng phụ kho đã ghi nhận.',409);
  const candidates=warehouseHelpers(state.employees),created=[],rows=[];
  for(const input of [...body.rows].sort((a,b)=>a.date.localeCompare(b.date))){
   const date=input.date,rowId=String(input.rowId||date),previous=before.find(r=>r.rowId===rowId);
@@ -40,6 +44,8 @@ export function buildWarehouseDuty({body,state,actor,now,canManage,permitted,aff
   const event={id:crypto.randomUUID(),kind:'line-absence',absenceType:'Phụ kho',sourceId:null,line,employees:[row.employee],employeeDetails:[{id:person.id,name:person.name}],count:1,effectiveAt,endsAt,approved:true,recordedAt:now,actor:actor.login,reason:'Phụ kho · ghi giờ từ lịch trực tuần',warehouseDutyKey:`${week}:${line}:${rowId}`};
   created.push(event);rows.push({...row,attendanceId:event.id});
  }
- const event={id:crypto.randomUUID(),kind:'warehouse-duty',week,line,sourceId:null,rows,employees:[...new Set(rows.map(r=>r.employee).filter(Boolean))],effectiveAt:new Date(`${week}T00:00:00+07:00`).toISOString(),recordedAt:now,actor:actor.login,reason:'Cập nhật lịch trực phụ kho và giờ thực tế',before:old?.rows||[],previousId:old?.id||null,requestIdempotency:body.requestIdempotency};
+ rows.push(...untouched);
+ rows.sort((a,b)=>a.date.localeCompare(b.date));
+ const event={id:crypto.randomUUID(),kind:'warehouse-duty',week,line,dutyDate:date,sourceId:null,rows,employees:[...new Set(rows.map(r=>r.employee).filter(Boolean))],effectiveAt:new Date(`${week}T00:00:00+07:00`).toISOString(),recordedAt:now,actor:actor.login,reason:'Ghi nhận phụ kho ngày '+date,before:old?.rows||[],previousId:old?.id||null,requestIdempotency:body.requestIdempotency};
  return {event,events:[event,...created],pendingHours:created.some(e=>!e.approved)};
 }

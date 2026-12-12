@@ -257,25 +257,33 @@ export async function assertLegacyAllocationWrite(db,events){
 }
 
 export function assertAllocationTimeline(queue,proposedEvents,directory){
- const events=effectiveAttendance(proposedEvents),orderIds=[...new Set(events.flatMap(e=>[e.sourceId,e.destinationId]).filter(Boolean))];
+ const events=effectiveAttendance(proposedEvents),byOrder=new Map();
+ // Preserve global supersession and input order for both ends of transfers.
+ for(const e of events)for(const id of new Set([e.sourceId,e.destinationId])){
+  if(!id)continue;
+  if(!byOrder.has(id))byOrder.set(id,[]);
+  byOrder.get(id).push(e);
+ }
+ const edges=[...new Set(events.flatMap(e=>[Date.parse(e.effectiveAt),Date.parse(e.endsAt)]).filter(Number.isFinite))];
  for(const offer of queue.offers)for(const person of offer.people){
   const windows=[...allocationPending(offer,person.id).map(w=>({...w,targetLine:null})),...offer.allocations.filter(a=>activeAllocation(a)&&a.employeeId===person.id)];
   for(const window of windows){
    const from=Date.parse(window.effectiveAt),to=Date.parse(window.endsAt);
-   const points=[...new Set([from,to,...events.flatMap(e=>[Date.parse(e.effectiveAt),Date.parse(e.endsAt)]).filter(t=>t>from&&t<to)])].sort((a,b)=>a-b);
-   for(let i=1;i<points.length;i++)for(const orderId of orderIds){
-    const at=points[i-1],state=assignedAt(events,orderId,at);if(!state.known||state.count<=0)continue;
-    const orderLine=events.find(e=>e.sourceId===orderId)?.line||events.find(e=>e.destinationId===orderId)?.destinationLine;
-    const owner=activeStaffMovement(events,person.id,at)?.destinationLine||directory.find(p=>p.id===person.id)?.line;
-    // Station assignment made while borrowing stops contributing at the bounded
-    // movement end, matching attendance/headcount and payroll's existing rules.
-    if(owner&&owner!==orderLine)continue;
-    const people=employeesAt(events,orderId,at);
-    if(people&&people.length===state.count&&!people.includes(person.id))continue;
-    if(window.targetLine===orderLine)continue;
-    if(window.targetLine&&activeStaffMovement(allocationLoanChain(events,person.id,window),person.id,at)?.destinationLine===orderLine)continue;
-    if(window.targetLine&&orderLine===offer.sourceLine&&recallCovers(events,person.id,at,window.targetLine,offer.sourceLine))continue;
-    fail('Điều chỉnh làm trùng giờ nhân viên đã dành hoặc đã phân bổ. Xử lý phân bổ trước khi sửa báo công.',409);
+   const points=[from,...edges.filter(t=>t>from&&t<to)];
+   for(const at of points){
+    let owner;
+    for(const [orderId,history] of byOrder){
+     const state=assignedAt(history,orderId,at);if(!state.known||state.count<=0)continue;
+     const people=employeesAt(history,orderId,at);
+     if(people&&people.length===state.count&&!people.includes(person.id))continue;
+     const orderLine=history.find(e=>e.sourceId===orderId)?.line||history.find(e=>e.destinationId===orderId)?.destinationLine;
+     owner??=activeStaffMovement(events,person.id,at)?.destinationLine||directory.find(p=>p.id===person.id)?.line;
+     if(owner&&owner!==orderLine)continue;
+     if(window.targetLine===orderLine)continue;
+     if(window.targetLine&&activeStaffMovement(allocationLoanChain(events,person.id,window),person.id,at)?.destinationLine===orderLine)continue;
+     if(window.targetLine&&orderLine===offer.sourceLine&&recallCovers(events,person.id,at,window.targetLine,offer.sourceLine))continue;
+     fail('Điều chỉnh làm trùng giờ nhân viên đã dành hoặc đã phân bổ. Xử lý phân bổ trước khi sửa báo công.',409);
+    }
    }
   }
  }
