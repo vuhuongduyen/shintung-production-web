@@ -105,3 +105,26 @@ test('missing schedule guidance follows the matching persisted workflow stage af
   }
  }finally{await screen.close();store.clear();clearProductionSnapshot();}
 });
+test('a 503 HTML response preserves the duty draft and identifies the affected date without retrying',async()=>{
+ await reset();const realNow=Date.now;Date.now=()=>Date.parse('2026-11-02T04:00Z');
+ const employees=[{id:'SYNTHETIC-NV',name:'Quách Chanh Thảo',line:'A',active:true}];
+ let posts=0;
+ globalThis.fetch=async(url,options)=>{
+  if(options?.method==='POST'){posts++;return new Response('<!DOCTYPE html>',{status:503});}
+  return Response.json({...data,employees,dailyOutputPolicy:{active:true}});
+ };
+ const screen=await mount();
+ try{
+  await until(()=>screen.host.querySelector('.actual-day-note'));
+  await act(async()=>button(screen.host,'Phụ kho').click());
+  const picker=screen.host.querySelector('.warehouse-duty tbody select');
+  await choose(picker,'SYNTHETIC-NV');
+  await act(async()=>button(screen.host,'Lưu ghi nhận').click());
+  await until(()=>screen.host.querySelector('[data-production-notice]')?.textContent.includes('Chưa xác nhận'));
+  const notice=screen.host.querySelector('[data-production-notice]').textContent;
+  assert.match(notice,/Phụ kho · Line A · 02\/11\/2026/);
+  assert.doesNotMatch(notice,/DOCTYPE|Unexpected token/);
+  assert.equal(picker.value,'SYNTHETIC-NV');
+  assert.equal(posts,1);
+ }finally{Date.now=realNow;await screen.close();store.clear();clearProductionSnapshot();}
+});
