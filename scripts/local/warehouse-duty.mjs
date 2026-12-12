@@ -36,16 +36,18 @@ export function buildWarehouseDuty({body,state,actor,now,canManage,permitted,aff
   // scheduling only, not authority to assign that employee or record new hours.
   const unchangedIncomplete=previous&&(!previous.start||!previous.end)&&['employee','start','end'].every(k=>row[k]===String(previous[k]||''));
   if(unchangedIncomplete){rows.push(row);continue;}
-  if(row.employee&&!candidates.some(p=>p.id===row.employee))fail(`Ngày ${date}: chọn nhân viên đang làm việc thuộc Line ${line}.`);
-  if((row.start||row.end)&&!row.employee)fail(`Ngày ${date}: chọn nhân viên trước khi nhập giờ.`);
-  if(row.start&&!validTime(row.start)||row.end&&!validTime(row.end)||row.end&&(!row.start||row.end<=row.start))fail(`Ngày ${date}: nhập giờ 24h và Đến giờ sau Từ giờ.`);
+  const position=body.rows.indexOf(input)+1;
+  const label='Dòng '+position+(row.employee?' · '+row.employee:'')+(row.start&&row.end?' · '+row.start+'–'+row.end:'');
+  if(row.employee&&!candidates.some(p=>p.id===row.employee))fail(`Ngày ${date}, dòng ${position}. Chọn nhân viên đang làm việc thuộc Line ${line}.`);
+  if((row.start||row.end)&&!row.employee)fail(`${label}. Chọn nhân viên trước khi nhập giờ.`);
+  if(row.start&&!validTime(row.start)||row.end&&!validTime(row.end)||row.end&&(!row.start||row.end<=row.start))fail(`${label}. Nhập giờ 24h và Đến giờ sau Từ giờ.`);
   if(!row.end){rows.push(row);continue;}
   const effectiveAt=new Date(`${date}T${row.start}:00+07:00`).toISOString(),endsAt=new Date(`${date}T${row.end}:00+07:00`).toISOString();
   const duplicate=[...active,...created].find(e=>['absence','line-absence','attendance-override'].includes(e.kind)&&e.employees?.includes(row.employee)&&Date.parse(e.effectiveAt)<Date.parse(endsAt)&&Date.parse(e.endsAt)>Date.parse(effectiveAt));
-  if(duplicate)fail(`Ngày ${date}: nhân viên có nghỉ hoặc phụ kho trùng khoảng giờ. Chưa lưu thay đổi nào.`,409);
+  if(duplicate)fail(`${label}. Nhân viên bị trùng khoảng giờ với biến động đã ghi hoặc dòng khác đang nhập. Chưa lưu thay đổi nào.`,409);
   if(!reference?.days?.some(d=>d.date===date&&d.working))fail(`Ngày ${date}: chưa có lịch làm việc được duyệt tại Line ${line}.`,409);
   const eligible=transferStaffCandidates({references:state.approvedSchedules,events:state.events,employees:candidates.filter(p=>p.id===row.employee),line,effectiveAt,endsAt});
-  if(!eligible.some(p=>p.id===row.employee))fail(`Ngày ${date}: nhân viên không có mặt đủ khoảng giờ tại Line ${line}. Kiểm tra lịch, nghỉ hoặc chuyển Line.`,409);
+  if(!eligible.some(p=>p.id===row.employee))fail(`${label}. Nhân viên không có mặt đủ khoảng giờ tại Line ${line}. Kiểm tra lịch, nghỉ hoặc chuyển Line.`,409);
   const person=candidates.find(p=>p.id===row.employee);
   const event={id:crypto.randomUUID(),kind:'line-absence',absenceType:'Phụ kho',sourceId:null,line,employees:[row.employee],employeeDetails:[{id:person.id,name:person.name}],count:1,effectiveAt,endsAt,approved:true,recordedAt:now,actor:actor.login,reason:'Phụ kho · ghi giờ từ lịch trực tuần',warehouseDutyKey:`${week}:${line}:${rowId}`};
   created.push(event);rows.push({...row,attendanceId:event.id});
