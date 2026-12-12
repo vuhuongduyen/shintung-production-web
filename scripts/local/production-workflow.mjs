@@ -1,4 +1,5 @@
 import {capacityReadiness} from '../../lib/actual-schedule-readiness.mjs';
+import {assertDutyDate} from '../../lib/warehouse-duty-window.mjs';
 import { dailyTransferAvailability } from '../../lib/production-daily-transfer.mjs';
 import {readEmployeeAttendance} from './hr-attendance-records.mjs';
 import {hrImportActions} from '../../lib/hr-absence-import.mjs';
@@ -397,16 +398,19 @@ export async function readProductionWorkflow(db, actor, catalog = [], {includeDe
 async function dailyAttendanceContext(db,actor,calendar,body={}){
  const hrOnly=body.action==='line-absence'&&body.attendanceScope==='employee'&&canHr(actor)&&!actor.line;
  const ids=Array.isArray(body.employees)?body.employees.map(upper):[];
+ const duty=body.action==='warehouse-duty',managerEntry=duty||body.action==='line-absence'&&isManagerWork(body.absenceType);
+ // Keep cross-Line loans, open transfers, cancellations and replacement links.
+ const scope=managerEntry?`entity='production_event' AND (json_extract(payload,'$.kind') IN ('absence','attendance-override','line-absence','transfer','line-movement','attendance-cancel') OR json_extract(payload,'$.supersedes') IS NOT NULL OR json_extract(payload,'$.approvedFrom') IS NOT NULL OR (json_extract(payload,'$.kind')='warehouse-duty' AND json_extract(payload,'$.week')=? AND json_extract(payload,'$.line')=?))`:"entity='production_event'";
  const orderFields=['id','planId','planRowId','sku','name','spec','line','lsxCode','lsxQty','columns','week','syncStatus','status','cancelReason'];
  const projection=`json_object(${orderFields.flatMap(k=>[`'${k}'`,`json_extract(payload,'$.${k}')`]).join(',')})`;
  const [orderRows,eventRows,directory]=await Promise.all([
-  hrOnly||body.action==='warehouse-duty'?Promise.resolve([]):readRecordPages(db,{where:"entity='in_transit'",payloadExpression:projection}),
-  hrOnly?readEmployeeAttendance(db,ids,{payloadExpression:"json_remove(payload,'$.sourceSnapshot','$.sourceRow','$.history','$.overlapWarnings')"}):readRecordPages(db,{where:"entity='production_event'",payloadExpression:"json_remove(payload,'$.sourceSnapshot','$.sourceRow','$.history','$.overlapWarnings')"}),
+  hrOnly||managerEntry?Promise.resolve([]):readRecordPages(db,{where:"entity='in_transit'",payloadExpression:projection}),
+  hrOnly?readEmployeeAttendance(db,ids,{payloadExpression:"json_remove(payload,'$.sourceSnapshot','$.sourceRow','$.history','$.overlapWarnings')"}):readRecordPages(db,{where:scope,args:managerEntry?[String(body.week||''),String(body.line||'')]:[],payloadExpression:"json_remove(payload,'$.sourceSnapshot','$.sourceRow','$.history','$.overlapWarnings')"}),
   rows(db,'employees')
  ]);
  const payrollEmployees=directory.map(r=>({...r.payload,id:r.key})),employees=payrollEmployees.map(p=>({...p,active:employeeActiveOn(p)})).filter(p=>p.active!==false);
  const orders=orderRows.map(r=>normalizeTransit({...JSON.parse(r.payload),id:r.record_key})).filter(o=>o.syncStatus==='ĐÃ ĐỒNG BỘ'&&o.lsxCode||o.status==='HỦY');
- const events=eventRows.map(r=>JSON.parse(r.payload)).filter(e=>!isDailyOutput(e)).map(e=>({...e,employeeDetails:eventEmployees(e,payrollEmployees)}));
+ const events=eventRows.map(r=>JSON.parse(r.payload)).filter(e=>!isDailyOutput(e)).map(e=>managerEntry?e:({...e,employeeDetails:eventEmployees(e,payrollEmployees)}));
  return {orders,events,reports:[],employees,payrollEmployees,scheduleReadiness:calendar.readiness.filter(row=>permitted(actor,row.key.split(":")[1])),actualSchedules:[...calendar.actual.values()],approvedSchedules:[...calendar.approved.entries()].map(([key,reference])=>({key,...reference,days:resolveSchedule(calendar,...key.split(':')).days})),rights:{...productionMenuRights(actor),hr:canHr(actor),line:null}};
 }
 export async function mutateProductionWorkflow(db, body, actor, catalog = []) {
@@ -643,6 +647,7 @@ async function mutateProductionWorkflowInternal(db, body, actor, catalog = [], r
       affected=original;
       event={...original,id:crypto.randomUUID(),kind:"attendance-cancel",supersedes:original.id,approvedFrom:original.approvedFrom,approved:true,before:original,after:{cancelled:true},reason,recordedAt:now,actor:actor.login,requestIdempotency:requestId||undefined};
     } else if(action==='attendance-edit'&&original.kind!=='line-movement') {
+      if(original.absenceType==='Phụ kho')assertDutyDate(vnMoment(original.effectiveAt).date);
       const absenceType=String(body.absenceType||original.absenceType);let line=upper(body.line||original.line);
       const personal=personalHrEvent(original);if(personal&&!['Nghỉ','Đi trễ','Về sớm','Đi trễ, về sớm'].includes(absenceType))fail('HR theo nhân viên chỉ ghi Nghỉ, Đi trễ hoặc Về sớm.');
       if(!['Nghỉ','Đi trễ','Về sớm','Đi trễ, về sớm','Phụ kho','CV khác'].includes(absenceType)||(!personal&&!['A','B'].includes(line))||!permitted(actor,line))fail('Chọn loại và Line hợp lệ.');
@@ -652,6 +657,7 @@ async function mutateProductionWorkflowInternal(db, body, actor, catalog = [], r
       if(personal){if(employees.length!==1)fail('Chọn một nhân viên cho mỗi dòng HR.');line=upper(state.employees.find(person=>upper(person.id)===employees[0])?.line)||null;}
       const effectiveAt=new Date(clock(body.effectiveAt)).toISOString(),endsAt=new Date(clock(body.endsAt)).toISOString();
       if(Date.parse(endsAt)<=Date.parse(effectiveAt)||vnMoment(effectiveAt).date!==vnMoment(endsAt).date)fail('Chọn giờ bắt đầu, kết thúc trong cùng ngày.');
+      if(absenceType==='Phụ kho')assertDutyDate(vnMoment(effectiveAt).date);
       if(!isManagerWork(absenceType))assertHrAttendancePeriod(vnMoment(effectiveAt).date);
       const overlap=effectiveAttendance(events,true).find(e=>e.id!==original.id&&['absence','line-absence'].includes(e.kind)&&(isManagerWork(absenceType)||!isManagerWork(e.absenceType))&&e.employees?.some(id=>employees.includes(id))&&Date.parse(e.effectiveAt)<Date.parse(endsAt)&&Date.parse(e.endsAt)>Date.parse(effectiveAt));
       if(overlap){
@@ -697,6 +703,7 @@ async function mutateProductionWorkflowInternal(db, body, actor, catalog = [], r
     const kind=body.actualPresent?"attendance-override":original.kind;
     const absenceType=body.actualPresent?"Có mặt":body.fullLeave?"Nghỉ":original.absenceType;
     if(original.openArrival&&Date.parse(endsAt)>Date.now()+600000&&!body.fullLeave)fail("Giờ vào thực tế không được ở tương lai.");
+    if(absenceType==='Phụ kho')assertDutyDate(vnMoment(effectiveAt).date);
     if(!isManagerWork(absenceType))assertHrAttendancePeriod(vnMoment(effectiveAt).date);
     const overlap=effectiveAttendance(events,true).find(e=>e.id!==original.id&&(isManagerWork(original.absenceType)||!isManagerWork(e.absenceType))&&["absence","line-absence","attendance-override"].includes(e.kind)&&e.employees?.some(id=>original.employees.includes(id))&&Date.parse(e.effectiveAt)<Date.parse(endsAt)&&Date.parse(e.endsAt)>Date.parse(effectiveAt));
     if(overlap)fail(attendanceConflictMessage(actor,overlap,original.employees,new Map(state.employees.map(p=>[upper(p.id),p]))),409);
@@ -729,6 +736,7 @@ async function mutateProductionWorkflowInternal(db, body, actor, catalog = [], r
     if(!isManagerWork(absenceType))assertHrAttendancePeriod(fromDate);
     if(isOtherWork(absenceType)&&!String(body.reason||" ").trim())fail("Nhập nội dung công việc khác.");
     const reason=String(body.reason||"").trim()||absenceType;
+    if(absenceType==='Phụ kho')assertDutyDate(fromDate);
     const rangeId=crypto.randomUUID(),created=[];
     for(let day=startDay;day<=lastDay;day+=86400000){
       const date=new Date(day).toISOString().slice(0,10),actual=resolveSchedule(calendar,weekOf(date),line);
@@ -739,7 +747,7 @@ async function mutateProductionWorkflowInternal(db, body, actor, catalog = [], r
       const end=new Date(`${date}T${String(Math.floor(endMinute/60)).padStart(2,"0")}:${String(endMinute%60).padStart(2,"0")}:00+07:00`).toISOString();
       const reference={...calendar.approved.get(`${weekOf(date)}:${line}`),days:actual.days};
       const part=shiftAt(scheduleDay,startMinute)||"hc";
-      const roster=eligibleStaff({reference,events,employees:state.employees,line,date,at:startMinute,part});
+      const roster=eligibleStaff({reference,events,employees:isManagerWork(absenceType)?employees.map(id=>directory.get(id)):state.employees,line,date,at:startMinute,part});
       if(!personal&&employees.some(id=>![...roster.allowed,...roster.blocked].some(person=>upper(person.id)===id))) fail(`Ngày ${date}: nhân viên không thuộc danh sách ca tại Line này. Chưa lưu ngày nào.`,409);
       if(action==="attendance-override"&&employees.some(id=>!hasApprovedLeave(reference,id,date,startMinute,endMinute,part)))
         fail(`Ngày ${date}: chỉ dùng Có mặt thực tế cho nhân viên đã đăng ký nghỉ trong Capacity.`,409);
@@ -842,6 +850,7 @@ async function mutateProductionWorkflowInternal(db, body, actor, catalog = [], r
     return { event: history, affected: revised.length };
   }
   const effectiveAt = iso(body.effectiveAt, actor, action === "absence");
+  if(action==="absence"&&body.absenceType==='Phụ kho')assertDutyDate(vnMoment(effectiveAt).date);
   if(action==="absence"&&(body.absenceType||"Nghỉ")!=="Phụ kho")assertHrAttendancePeriod(vnMoment(effectiveAt).date);
   const instant = clock(effectiveAt), runtime = currentState(events, order, instant), count = ["start", "transfer", "add", "reduce", "absence"].includes(action) ? number(body.count, "Số người") : 0;
   if (["start", "transfer", "add", "reduce", "pause", "resume"].includes(action) && state.reports.some((report) =>
@@ -929,6 +938,7 @@ async function mutateProductionWorkflowInternal(db, body, actor, catalog = [], r
   if (action === "absence") {
     if (!["Nghỉ", "Đi trễ", "Về sớm", "Đi trễ, về sớm", "Phụ kho", "Việc khác"].includes(body.absenceType || "Nghỉ")) fail("Loại biến động không hợp lệ.");
     endsAt = new Date(clock(body.endsAt)).toISOString();
+    if(body.absenceType==="Phụ kho"&&vnMoment(endsAt).date!==vnMoment(effectiveAt).date)fail("Chỉ ghi phụ kho trong cùng một ngày.");
     if (clock(endsAt) <= instant) fail("Thời gian kết thúc phải sau bắt đầu.");
     if (events.some((event) => event.kind === "absence" && event.sourceId === order.id && event.approved !== false &&
       clock(event.effectiveAt) < clock(endsAt) && clock(event.endsAt) > instant &&

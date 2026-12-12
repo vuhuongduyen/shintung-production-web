@@ -291,7 +291,7 @@ test("new station transfers selected people atomically, late attendance follows 
  assert.equal((await readProductionWorkflow(db,manager)).reports.find(r=>r.id===b.report.id).unresolvedAttendance.length,0);
  assert.equal(a.report.sourceSnapshot.attendance.find(e=>e.id===late.event.id),undefined);
  assert.equal((await db.prepare("SELECT count(*) AS n FROM app_records WHERE entity='production_event' AND record_key=?").bind(late.event.id).first()).n,1,'original absence remains immutable');
-}));
+},'2026-09-27T10:00:00Z'));
 
 // Approval is fixture state here. The supported approval endpoint is tested separately.
 // This fixture represents an approved report and completed LSX, not a payroll-period lock.
@@ -523,7 +523,7 @@ test('actual labor: edit absence date, people and kind; cancel revised record wi
  assert.equal(edited.before.id,original.id);assert.equal(edited.supersedes,original.id);assert.deepEqual(edited.employees,['NV02']);
  const cancelled=(await mutateProductionWorkflow(db,{action:'attendance-cancel',attendanceId:edited.id,reason:'Nhập nhầm'},manager)).event;
  const {effectiveAttendance}=await import('../lib/production-attendance.mjs');assert.equal(effectiveAttendance([original,edited,cancelled]).length,0);
-}));
+},'2026-09-27T10:00:00Z'));
 test('actual labor: permanent transfer remains effective next month and can be edited retroactively',()=>withDb(async db=>{
  await db.prepare('INSERT INTO app_records VALUES(?,?,?,?,?)').bind('employees','NV01',JSON.stringify({name:'Employee',line:'B',active:true}),'TEST','fixture').run();
  const moved=(await mutateProductionWorkflow(db,{action:'line-movement',line:'A',destinationLine:'B',employees:['NV01'],effectiveAt:'2026-10-01T01:00:00Z',endsAt:null,reason:'Chuyển dài hạn'},manager)).event;

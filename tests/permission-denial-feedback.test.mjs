@@ -1,3 +1,4 @@
+import {postProductionCommand} from '../lib/production-command.mjs';
 import {quickLinePermissions} from '../lib/user-permission-profiles.mjs';
 import {productionMenuRights,hasMenuPermission,productionMenus} from '../lib/menu-action-access.mjs';
 import {createReviewRunner,submitReviewSelection} from '../lib/production-review-selection.mjs';
@@ -61,7 +62,7 @@ test('all three locales have explicit permission text',()=>{
 test('QLSX entry points guard before network or editor mutation',async()=>{
  const management=read('components/production-management.tsx');
  assert.match(management,/const openWorkAction=.*if\(!canMutateProduction\|\|\(sessionLine&&row\.line!==sessionLine\)\).*denyProduction\(\);return;.*requestToken/);
- assert.match(management,/const ask=async.*if\(!canMutateProduction&&!hrAction\).*return false;.*fetch\(/);
+ assert.match(management,/const ask=async.*if\(!canMutateProduction&&!hrAction\).*return false;.*postProductionCommand\(body,fetch\)/);
  assert.match(declared(management,'reviewSelected'),/allowed:!!data.rights.confirm&&confirmReportAllowed/);
  const correction=read('components/production-corrections.tsx');assert.match(correction,/const request=async\(apply=false\)=>\{if\(!allowed\)/);
  const confirm=declared(read('components/production-report-day-review.tsx'),'confirm');let calls=0;await awaitDeniedConfirm(confirm,()=>calls++);assert.equal(calls,0);
@@ -71,7 +72,7 @@ function declared(source,name){const ast=ts.createSourceFile('module.tsx',source
 function executable(expression,scope){const mod={exports:{}};new Function(...Object.keys(scope),'module',compile('module.exports=('+expression+');'))(...Object.values(scope),mod);return mod.exports;}
 test('real production handler bodies deny view-only calls before fetch, editor state or form parsing',async()=>{
  const source=read('components/production-management.tsx');let denied=0,network=0,mutations=0;
- const scope={reportingPaused:false,canMutateProduction:false,data:{rights:{manager:false,confirm:false,hr:false}},confirmReportAllowed:false,denyProduction:()=>denied++,fetch:()=>{network++;throw Error('network');},setBusy:()=>mutations++};
+ const scope={postProductionCommand,reportingPaused:false,canMutateProduction:false,data:{rights:{manager:false,confirm:false,hr:false}},confirmReportAllowed:false,denyProduction:()=>denied++,fetch:()=>{network++;throw Error('network');},setBusy:()=>mutations++};
  assert.equal(await executable(declared(source,'ask'),scope)({action:'start'}),false);
  const busy=[];const deniedReview=await executable(declared(source,'reviewSelected'),{...scope,setBusy:v=>busy.push(v),runSelectedReview:createReviewRunner(),submitReviewSelection,load:()=>{throw Error('denied refresh');}})([{report:{id:'TEST-DENIED'}}]);
  assert.equal(deniedReview.error,'Không có quyền xác nhận');assert.deepEqual(deniedReview.results,[]);assert.deepEqual(busy,[true,false]);
@@ -112,7 +113,7 @@ test('actual production guard preserves explicit work grants and quick-Line gran
  ])assert.equal(executable(expression,{mode:'work',data:{rights:{...productionMenuRights(session),manager,hr:hasMenuPermission(session,productionMenus.schedule,['Ghi vắng mặt'])}},canUseProduction:workspacePermission(session)}),expected);
  assert.equal(executable(expression,{mode:'schedule',data:{rights:{manager:true,work:false}}}),true);
  assert.equal(executable(expression,{mode:'work',data:{rights:{manager:true,work:false}}}),false);
- let network=0;const ask=executable(declared(read('components/production-management.tsx'),'ask'),{canMutateProduction:false,clearMessage:()=>{},data:{rights:{hr:true}},denyProduction:()=>{throw Error('HR incorrectly denied');},setBusy:()=>{},setMessage:()=>{},fetch:async()=>{network++;throw Error('synthetic endpoint');}});
+ let network=0;const ask=executable(declared(read('components/production-management.tsx'),'ask'),{postProductionCommand,canMutateProduction:false,clearMessage:()=>{},data:{rights:{hr:true}},denyProduction:()=>{throw Error('HR incorrectly denied');},setBusy:()=>{},setMessage:()=>{},fetch:async()=>{network++;throw Error('synthetic endpoint');}});
  for(const action of ['line-absence','attendance-override','attendance-correction','attendance-cancel','attendance-edit'])await ask({action});
  assert.equal(network,5);
 });
