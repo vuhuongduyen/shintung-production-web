@@ -36,3 +36,18 @@ test('ordered summaries cross both 500 and 1000 boundaries without leaking anoth
   assert.equal(middle.orders[0].id,key(500));
   assert.deepEqual(middle.totals,last.totals);
 }));
+
+test('adjacent summaries contain only matching Line A rows, with exact totals and no extra query',()=>dailyFixture(async c=>{
+ for(let i=0;i<18;i++){
+  const id='PAGER-'+String(i).padStart(2,'0');
+  await c.put('in_transit',id,{...c.order,id,lsxCode:id,line:i===17?'B':'A'});
+ }
+ const read=page=>productionOrderPage(c.db,actor,new URLSearchParams({field:'LSX',query:'PAGER-',page:String(page)}));
+ const first=await read(1),second=await read(2);
+ assert.equal(first.total,17);
+ assert.deepEqual(first.neighbors,[{page:2,orders:second.orders}]);
+ assert.deepEqual(second.neighbors,[{page:1,orders:first.orders}]);
+ assert.equal(first.neighbors[0].orders.length,7);
+ assert.ok(second.orders.every(o=>o.line==='A'));
+ assert.equal((await read(99)).neighbors,undefined);
+}));

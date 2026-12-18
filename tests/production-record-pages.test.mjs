@@ -18,6 +18,11 @@ test('large key windows keep byte-bounded payload pages complete and reduce data
   assert.deepEqual(rows.map(({entity,record_key,payload})=>({entity,record_key,payload})),expected);
   assert.equal(calls,5);assert.ok(pages>=3);assert.ok(maxActive>1&&maxActive<=3);
   t.diagnostic(`1500 records: ${calls} database calls; prior 100-row algorithm required 31. Same 512 KiB payload cap.`);
+  calls=0;pages=0;
+  const scoped=await readRecordPages(db,{where:'entity=?',args:['production_event'],largeKeyWindow:true});
+  assert.deepEqual(scoped,rows);
+  assert.equal(calls,4);
+  assert.equal(pages,3);
   await c.db.prepare('INSERT INTO app_records VALUES(?,?,?,?,?)').bind('production_event','99999',JSON.stringify({note:'x'.repeat(600*1024)}),'TEST','2026-10-31').run();
   assert.equal((await readRecordPages(c.db,{where:'entity=?',args:['production_event']})).length,1501);
   assert.deepEqual(await readRecordPages(c.db,{where:'entity=?',args:['missing']}),[]);
