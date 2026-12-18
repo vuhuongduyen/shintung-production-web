@@ -97,25 +97,46 @@ export async function* matchingProductionOrders(db,actor,q,catalog=[]){
  // SQLite lower()/NOCASE must not silently drop Vietnamese matches.
  if(q.query&&['LSX','SKU','Plan ID'].includes(q.field)&&/^[\x20-\x7e]+$/.test(q.query)){where.push(`instr(lower(${fields[q.field]}),lower(?))>0`);args.push(q.query);}
  if(q.field==='Tuần kế hoạch'){where.push('week=?');args.push(q.query);}
- // Bound the aggregation window, independently of the 10-row UI page.
- // Completed orders still need the shared summary (corrections can reopen
- // them). Aggregate at most 500 candidates per window rather than re-reading
- // the same imported history for every 100. UI pages remain 10 rows and
- // payload transport remains byte-bounded by readRecordPages (512 KiB).
- const windowSize=500;
+ // Fetch two sets of lightweight keys per sort. Keep each summary scoped
+ // to 500 orders. One extra key detects the last full page without a probe.
+ const windowSize=500, directorySize=2*windowSize;
  const sortField=q.sort==='start'?'startDate':'dueDate';let offset=0;
  for(;;){
-  const candidates=(await db.prepare(orderDirectory+` SELECT record_key,lsxCode,planId,planGroupId FROM directory WHERE ${where.join(' AND ')} ORDER BY coalesce(week,'9999'),coalesce(${sortField},'9999'),record_key LIMIT ${windowSize} OFFSET ?`).bind(...args,offset).all()).results;
+  const candidates=(await db.prepare(orderDirectory+` SELECT record_key,lsxCode,planId,planGroupId FROM directory WHERE ${where.join(' AND ')} ORDER BY coalesce(week,'9999'),coalesce(${sortField},'9999'),record_key LIMIT ${directorySize+1} OFFSET ?`).bind(...args,offset).all()).results;
   if(!candidates.length)break;
-  const orders=candidates.map(r=>({...r,id:r.record_key})),scope=productionOrderScope(db,orders,{summary:true});
-  const state=await getTransit(scope,{},catalog,{includeHistory:false,includeProductionSummary:true,skipLeadtime:true}),totals=dailyOutputTotalsIndex(state.rows,state.summaryReports),byId=new Map(state.rows.map(o=>[o.id,o]));
-  for(const candidate of orders){const o=byId.get(candidate.id);if(!o)fail('Định danh lệnh đã thay đổi hoặc không khớp dữ liệu đã lưu. Tải lại và đối chiếu trước khi tiếp tục.',409);if(o.syncStatus!=='ĐÃ ĐỒNG BỘ'||!o.lsxCode)continue;
-   const reports=state.summaryReports.filter(r=>r.transitId===o.id),events=state.summaryEvents.filter(e=>!e.voided&&(e.sourceId===o.id||e.destinationId===o.id)),runtime=productionRuntime(o,events),summary=progressReviewSummary(o,state.summaryReports,events);
-   const badge=o.status==='HỦY'?{label:'Đã hủy',tone:'cancelled'}:!runtime.known&&!reports.length&&productionProgressDisplay(o.progressStatus)||progressOrderStatus(summary,runtime,events);
-   if(rowMatches(o,badge,q))yield wireOrder(o,totals.get(o.id),badge,runtime);
-  }
-  offset+=candidates.length;if(candidates.length<windowSize)break;
+  const batches=[candidates.slice(0,windowSize)];
+  if(candidates.length>windowSize)batches.push(candidates.slice(windowSize,directorySize));
+  // Start independent reads in the same turn so productionReadBatch can
+  // coalesce D1 calls. Promise.all keeps ordering stable for pages and CSV.
+  const groups=await Promise.all(batches.map(batch=>summarizeOrders(db,batch,catalog,q)));
+  for(const group of groups)yield* group;
+  if(candidates.length<=directorySize)break;
+  offset+=directorySize;
  }
+}
+
+async function summarizeOrders(db,batch,catalog,q){
+  const orders=batch.map(r=>({...r,id:r.record_key})),scope=productionOrderScope(db,orders,{summary:true});
+  const state=await getTransit(scope,{},catalog,{includeHistory:false,includeProductionSummary:true,skipLeadtime:true}),totals=dailyOutputTotalsIndex(state.rows,state.summaryReports),byId=new Map(state.rows.map(o=>[o.id,o]));
+  const byOrder=new Map(),timeline=new Map(),result=[];
+  function append(map,id,value){
+   if(!map.has(id))map.set(id,[]);
+   map.get(id).push(value);
+  }
+  // Preserve legacy LSX / Plan matching and original report order.
+  const hasLegacy=state.summaryReports.some(r=>!r.transitId||r.payload);
+  for(const report of state.summaryReports)append(byOrder,report.transitId,report);
+  for(const event of state.summaryEvents){
+   if(event.voided)continue;
+   append(timeline,event.sourceId,event);
+   if(event.destinationId!==event.sourceId)append(timeline,event.destinationId,event);
+  }
+  for(const candidate of orders){const o=byId.get(candidate.id);if(!o)fail('Định danh lệnh đã thay đổi hoặc không khớp dữ liệu đã lưu. Tải lại và đối chiếu trước khi tiếp tục.',409);if(o.syncStatus!=='ĐÃ ĐỒNG BỘ'||!o.lsxCode)continue;
+   const reports=byOrder.get(o.id)||[],events=timeline.get(o.id)||[],runtime=productionRuntime(o,events),summary=progressReviewSummary(o,hasLegacy?state.summaryReports:reports,events);
+   const badge=o.status==='HỦY'?{label:'Đã hủy',tone:'cancelled'}:!runtime.known&&!reports.length&&productionProgressDisplay(o.progressStatus)||progressOrderStatus(summary,runtime,events);
+   if(rowMatches(o,badge,q))result.push(wireOrder(o,totals.get(o.id),badge,runtime));
+  }
+  return result;
 }
 const headers=['Lệnh sản xuất','SKU','Tên SP','Quy cách','Line','Ghi chú','Thứ tự SX','SL lệnh','SL đã duyệt','SL chờ duyệt','KH bắt đầu','KH hoàn thành','Trạng thái','Plan ID'];
 function csv(values){return values.map(value=>{let s=String(value??'');if(/^[=+@-]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"';}).join(',')+'\r\n';}
