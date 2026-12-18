@@ -1,3 +1,4 @@
+import {engineResponse} from './engine-reads.mjs';
 import {productionUnassignedReminder} from './production-unassigned-alert.mjs';
 import {commitRecordWithAudit} from '../../lib/record-mutation-audit.mjs';
 import {adminReadPaths,adminReadResponse} from '../../lib/admin-readonly.mjs';
@@ -112,6 +113,7 @@ export function localTestPlugin(testOptions = {}){
     if(req.method==='GET'&&url.pathname==='/api/records'){
      const entity=url.searchParams.get('entity');if(!allowed.has(entity))return send(400,{error:'Hạng mục không hợp lệ'});
      if(entity==='production_report')return send(409,{error:'Xem báo công qua API có giới hạn quyền theo Line.'});
+     if(entity==='production_engine')return send(200,await (await engineResponse(connection.db,url.searchParams)).json());
      const result=await connection.db.prepare('SELECT record_key,payload,updated_by,updated_at FROM app_records WHERE entity=? ORDER BY updated_at DESC').bind(entity).all();
      const records=await Promise.all(result.results.map(async r=>({key:r.record_key,payload:JSON.parse(r.payload),updatedBy:r.updated_by,updatedAt:r.updated_at,revision:await recordRevision(r.payload)})));
      if(entity==='sku'&&url.searchParams.has('stock'))return send(200,await readSkuStock(connection.db,url.searchParams.get('stock')));

@@ -194,7 +194,7 @@ test('production-plan discovery cannot prefetch an old account week after delaye
   globalThis.fetch=async input=>{paths.push(input);return old.response;};
   const before=plan.prefetchProductionPlan(),rejected=cancelled(before);await old.started;
   sync.clearClientReads();old.finish();await rejected;
-  assert.deepEqual(paths,['/api/records?entity=production_engine']);
+  assert.deepEqual(paths,['/api/records?entity=production_engine&view=weeks']);
 });
 
 // app/page intentionally keeps these helpers private. Extract their actual

@@ -5831,7 +5831,7 @@ const loadProductionEngineRecords = async (): Promise<EngineRecord[]> => {
   if (browser && productionEngineRecordsCache) return productionEngineRecordsCache;
   if (browser && productionEngineRecordsPromise) return productionEngineRecordsPromise;
   const request = recordFetch(
-      "/api/records?entity=production_engine",
+      "/api/records?entity=production_engine&view=weeks",
     )
       .then(async (response) => {
         if (!response.ok)
@@ -5841,7 +5841,7 @@ const loadProductionEngineRecords = async (): Promise<EngineRecord[]> => {
         const data = await response.json();
         assertCurrentClientSession(session);
         const records: EngineRecord[] = data.records || [];
-        if (browser) productionEngineRecordsCache = records;
+        if (browser && productionEngineRecordsPromise === request) productionEngineRecordsCache = records;
         return records;
       })
       .finally(() => {
@@ -5850,6 +5850,15 @@ const loadProductionEngineRecords = async (): Promise<EngineRecord[]> => {
   if (browser) productionEngineRecordsPromise = request;
   return request;
 };
+
+async function loadEngineWeek(week: string): Promise<EngineRecord[]> {
+  const session = clientSessionGeneration();
+  const response = await recordFetch("/api/records?entity=production_engine&week=" + encodeURIComponent(week));
+  if (!response.ok) throw new Error("Không tải được dữ liệu Engine. 無法載入 Engine 資料。");
+  const { records } = await response.json();
+  assertCurrentClientSession(session);
+  return records || [];
+}
 
 const prefetchProductionEngine = () => {
   const session = clientSessionGeneration();
@@ -5921,11 +5930,11 @@ function PlanningView({
         /^\d{4}-\d{2}-\d{2}$/.test(record.payload?.week || ""),
       )?.payload.week;
     return (productionEngineRecordsCache?.find(
-      (record) => record.payload?.week === preferredWeek,
+      (record) => record.payload?.week === preferredWeek && Array.isArray(record.payload.rows),
     ) || null) as any;
   });
   const [savedEngineLoading, setSavedEngineLoading] = useState(
-    () => !productionEngineRecordsCache,
+    () => !savedEngine,
   );
   const [engineDemandLoaded, setEngineDemandLoaded] = useState(false);
   const [engineEvents, setEngineEvents] = useState<DemandRow[]>(
@@ -5948,7 +5957,7 @@ function PlanningView({
     if (masterDataRevision) productionEngineRecordsCache = null;
     setSavedEngine(current => current?.payload.week === engineWeek ? current : null);
     setSavedEngineLoading(true);
-    loadProductionEngineRecords()
+    loadEngineWeek(engineWeek)
       .then((records) => {
         if (active)
           setSavedEngine(
@@ -6580,6 +6589,7 @@ function PlanningView({
                     throw Error(
                       stored.error || "Không thể cập nhật dữ liệu tuần",
                     );
+                  productionEngineRecordsPromise = null;
                   productionEngineRecordsCache = [
                     { key: stored.key, payload: stored.payload },
                     ...(productionEngineRecordsCache || []).filter(
