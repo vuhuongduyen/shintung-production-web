@@ -121,7 +121,7 @@ export async function prefetchProductionPlan(initialWeek = '') {
     const session = clientSessionGeneration();
     let targetWeek = monday(initialWeek);
     if (!targetWeek) {
-        const response = await fetch('/api/records?entity=production_engine');
+        const response = await fetch('/api/records?entity=production_engine&view=weeks');
         if (!response.ok)
             return;
         const data = await response.json();
@@ -337,7 +337,7 @@ export function ProductionPlan({ language = 'vi', initialWeek = '', tracking = f
             return;
         }
         let active = true;
-        fetch('/api/records?entity=production_engine', { cache: 'no-store' })
+        fetch('/api/records?entity=production_engine&view=weeks', { cache: 'no-store' })
             .then(async response => response.ok ? response.json() : Promise.reject(new Error(t('Không tải được tuần Engine gần nhất.', '無法載入最新 Engine 週次。'))))
             .then(data => {
             if (!active)
