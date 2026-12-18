@@ -153,16 +153,25 @@ export async function productionOrderPage(db,actor,params,catalog=[]){
   const stream=new ReadableStream({async pull(controller){try{if(first){first=false;controller.enqueue(encoder.encode('\ufeff'+csv(headers)));return;}const {value:r,done}=await iterator.next();if(done){await assertCursor(db,cursor);controller.close();return;}controller.enqueue(encoder.encode(csv([r.lsxCode,r.sku,r.name,r.spec,r.line,r.planningNote,r.sequence,r.lsxQty,r.serverSummary.totals.approved,r.serverSummary.totals.pending,r.planStart,r.planEnd,r.serverSummary.badge.label,r.planId])));}catch(error){controller.error(error);}},async cancel(){await iterator.return?.();}});
   return new Response(stream,{headers:{'content-type':'text/csv; charset=utf-8','content-disposition':'attachment; filename="ONSPA-SX-bao-cong.csv"','cache-control':'no-store'}});
  }
- const rows=[],last=[],totals={orders:0,quantity:0,approved:0,pending:0,reserved:0};
+ const adjacent=[],rows=[],last=[],totals={orders:0,quantity:0,approved:0,pending:0,reserved:0};
  const start=(query.page-1)*query.pageSize;
  for await(const row of matchingProductionOrders(db,actor,query,catalog)){
   if(totals.orders>=start&&rows.length<query.pageSize)rows.push(row);
+  // These authorized rows have already been computed for the totals. Keep
+  // at most one page in either direction, without another D1 read.
+  if(totals.orders>=start-query.pageSize && totals.orders<start)adjacent.push(row);
+  if(totals.orders>=start+query.pageSize && totals.orders<start+2*query.pageSize)adjacent.push(row);
   last.push(row);if(last.length>query.pageSize)last.shift();
   totals.orders++;totals.quantity+=Number(row.lsxQty||0);for(const k of ['approved','pending','reserved'])totals[k]+=Number(row.serverSummary.totals[k]||0);
  }
  const pages=Math.max(1,Math.ceil(totals.orders/query.pageSize)),page=Math.min(query.page,pages);
  await assertCursor(db,cursor);
- return {supported:true,orders:page===query.page?rows:last.slice(-((totals.orders-1)%query.pageSize+1)),page,pageSize:query.pageSize,total:totals.orders,totals,filters:query,dailyOutputPolicy:activation.policy,rights:{work:hasMenuPermission(actor,productionMenus.work,writeActions),export:canExportProductionWork(actor),line:actor.line||null}};
+ const neighbors=[];
+ if(page===query.page && adjacent.length && new TextEncoder().encode(JSON.stringify(adjacent)).length<=128*1024){
+  if(page>1)neighbors.push({page:page-1,orders:adjacent.splice(0,query.pageSize)});
+  if(adjacent.length)neighbors.push({page:page+1,orders:adjacent});
+ }
+ return {supported:true,...(neighbors.length?{neighbors}:{}),orders:page===query.page?rows:last.slice(-((totals.orders-1)%query.pageSize+1)),page,pageSize:query.pageSize,total:totals.orders,totals,filters:query,dailyOutputPolicy:activation.policy,rights:{work:hasMenuPermission(actor,productionMenus.work,writeActions),export:canExportProductionWork(actor),line:actor.line||null}};
 }
 const reportColumns=['id','transitId','planId','lsxCode','sku','name','spec','line','kind','reportingModel','quantityOnly','reportedQuantity','approvedQuantity','reviewStatus','warehouseStatus','version','productionAt','productionDate','productionLocalDateTime','startedAt','completedAt','reportedAt','reportedBy','reportedById','actorId','reviewedBy','reviewedById','reviewedAt','note','delayReason','stageName','stageCode','stageReporting','erpStageImport','stageQuantity','cancelled','voided','hours','standardUnit','rateBasis','rateStatus','rateIssue','earnedStandardHours','laborNotes','legacyEarnedBasis','sourceVerified','historicalImport','sourceLaborHours','sourcePeriodHours','pendingCorrection'];
 const eventColumns=['id','kind','sourceId','destinationId','line','destinationLine','effectiveAt','endsAt','recordedAt','actor','actorId','stageName','stageCode','stageReporting','stageAction','sourceTimeLog','sourceOperation','reportId','quantity','count','employees','reason','voided'];

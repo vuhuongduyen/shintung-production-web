@@ -163,3 +163,34 @@ test('closing and reopening work restores the last page with saved rows before t
   await act(async()=>release());await flush();assert.match(second.host.textContent,/REFRESHED-PAGE-2/);
  }finally{await second.close();productionDisplayStore.clear();clearProductionPages();}
 });
+
+test('17 orders: page two is available immediately from the same authorized response, but refresh still reads',async t=>{
+ const calls=[];
+ const m=await mount(async path=>{
+  calls.push(String(path));
+  const first=String(path).includes('page=1');
+  const rows=(start,count)=>Array.from({length:count},(_,i)=>order('LSX-'+(i+start)));
+  return Response.json({...snapshot('LSX-1',first?1:2),total:17,
+   orders:first?rows(1,10):rows(101,7),
+   neighbors:first?[{page:2,orders:rows(11,7)}]:[{page:1,orders:rows(1,10)}]});
+ });
+ try{
+  const {cachedProductionPage}=await vite.ssrLoadModule('/lib/production-page-cache.ts');
+  const url='/api/production-order-pages?page=2&sort=due&line=A',who=JSON.stringify(['SYNTHETIC-LINE-A','A']);
+  assert.equal(cachedProductionPage(url,who).orders.length,7);
+  assert.equal(cachedProductionPage(url,'OTHER'),null);
+  for(const other of [url.replace('line=A','line=B'),url.replace('due','start'),url+'&field=Line'])assert.equal(cachedProductionPage(other,who),null);
+  const start=performance.now();
+  await click(m.host.querySelector('button[aria-label="Trang 2"]'));
+  assert.ok(m.host.querySelector('[aria-label="Báo công · LSX-17"]'));
+  t.diagnostic('page 2 DOM ms '+(performance.now()-start));
+  assert.equal(calls.length,1);
+  await click(button(m.host,'Cập nhật dữ liệu'));
+  assert.ok(m.host.querySelector('[aria-label="Báo công · LSX-107"]'));
+  assert.equal(calls.length,2);
+  clearClientReads('mutation');
+  assert.equal(cachedProductionPage(url.replace('page=2','page=1'),who),null);
+  clearClientReads();
+  assert.equal(cachedProductionPage(url,who),null);
+ }finally{await m.close();}
+});
