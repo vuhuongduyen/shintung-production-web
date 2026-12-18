@@ -1,3 +1,4 @@
+import {engineByKey,planEngines} from './engine-reads.mjs';
 import {canPlanAction} from '../../lib/production-plan-permissions.mjs';
 import {acceptedCapacity} from '../../lib/capacity-accepted.mjs';
 import {capacityDailyBudgets} from '../../lib/plan-week-load.mjs';
@@ -62,7 +63,7 @@ export async function getPlanCapacity(db, week) {
 export async function getPlan(db, week, canReopen = false, catalog = null) {
     if (!week || monday(week) !== week)
         fail('invalidWeek');
-    const [plans, engines, transit, labor, audits, capacity] = await Promise.all([...['production_plan', 'production_engine', 'in_transit', 'labor_hours', 'production_plan_audit'].map(e => read(db, e)),getPlanCapacity(db,week)]);
+    const [plans, engines, transit, labor, audits, capacity] = await Promise.all([read(db,'production_plan'), planEngines(db,week), ...['in_transit', 'labor_hours', 'production_plan_audit'].map(e => read(db, e)),getPlanCapacity(db,week)]);
     const masters = catalog || await read(db,'sku');
     const masterPayloads=masters.map(record=>record?.payload&&typeof record.payload==='object'?record.payload:record);
     const masterBySku=new Map(masterPayloads.map(master=>[text(master?.code).toUpperCase(),master]));
@@ -105,7 +106,7 @@ export async function mutatePlan(db, body, actor) {
     const details = [];
     let splitRowIds=[];
     if (action === 'receive') {
-        const storedEngine = (await read(db, 'production_engine')).find(r => r.key === body.sourceKey)?.payload;
+        const storedEngine = JSON.parse((await engineByKey(db,body.sourceKey))?.payload ?? 'null');
         if (Array.isArray(storedEngine?.metrics) && !engineDemandMatches(storedEngine, (await read(db, 'demand_event')).map(r => r.payload)))
             throw new PlanError('Demand event đã thay đổi. Bấm Cập nhật dữ liệu tại Production Engine trước khi chuyển sang Production Plan.', 409);
         const source = state.sources.find(s => s.key === body.sourceKey);
