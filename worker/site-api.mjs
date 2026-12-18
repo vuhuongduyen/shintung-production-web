@@ -20,6 +20,7 @@ import {productionUnassignedReminder} from '../scripts/local/production-unassign
 import {cancelReportingDay} from './cancel-reporting-day.mjs';
 import {productionReportingHold,reportingWriteBlocked} from '../lib/production-reporting-hold.mjs';
 import {sheetBridge,sheetSetup} from './warehouse-sheet.mjs';
+import {engineResponse} from '../scripts/local/engine-reads.mjs';
 import {productionOrderPage,productionPageQuery,readProductionPageCatalog} from '../scripts/local/production-order-pages.mjs';
 import {skuTransfer} from './sku-transfer.mjs';
 import {hasMenuPermission,entityPermissionMenu,productionMenus} from '../lib/menu-action-access.mjs';
@@ -276,6 +277,11 @@ async function handleSiteApi(request,env,timing){
    const entity=url.searchParams.get('entity');if(!entities.has(entity))return json({error:'Hạng mục không hợp lệ'},400);
    if(entity==='production_report')return json({error:'Xem báo công qua API có giới hạn quyền theo Line.'},409);
    if(!canReadEntity(actor,entity))return json({error:'Không có quyền xem dữ liệu này.'},403);
+   if(entity==='production_engine'){
+    if(url.searchParams.get('view')==='weeks')return engineResponse(env.DB,url.searchParams);
+    const groups=catalogGroups(await loadCatalog());
+    return engineResponse(env.DB,url.searchParams,p=>syncPayloadGroups(p,groups));
+   }
    if(entity==='sku'&&url.searchParams.has('stock'))return json(await readSkuStock(env.DB,url.searchParams.get('stock')));
    if(entity==='sku'&&url.searchParams.get('summary')==='pending'){
     const row=await env.DB.prepare("SELECT count(*) AS count FROM app_records WHERE entity='sku' AND json_extract(payload,'$.status')='Chờ xác nhận'").first();
@@ -311,7 +317,7 @@ async function handleSiteApi(request,env,timing){
    }
    if(entity==='leadtime')return json({records:rows.map(r=>({key:r.record_key,payload:projectCancelledMaster('leadtime',JSON.parse(r.payload)),updatedBy:r.updated_by,updatedAt:r.updated_at,revision:r.revision}))});
    if(entity==='bom'){const masters=(await loadCatalog()).map(row=>row.payload);return json({records:rows.map(r=>({key:r.record_key,payload:syncBomSources(JSON.parse(r.payload),masters),updatedBy:r.updated_by,updatedAt:r.updated_at,revision:r.revision}))});}
-   if(['forecast','production_engine','in_transit'].includes(entity)){
+   if(['forecast','in_transit'].includes(entity)){
     const groups=catalogGroups(await loadCatalog());
     return json({records:rows.map(r=>({key:r.record_key,payload:syncPayloadGroups(JSON.parse(r.payload),groups),updatedBy:r.updated_by,updatedAt:r.updated_at,revision:r.revision}))});
    }
