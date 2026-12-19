@@ -43,7 +43,7 @@ export async function sessionFetch(input:RequestInfo|URL,init?:RequestInit):Prom
  let inlineCancellation=false;
  if(auditMutation){
  let body:Record<string,any>={};try{if(typeof init?.body==='string')body=JSON.parse(init.body);}catch{}
- inlineCancellation=requestPath==='/api/production-correction';
+ inlineCancellation=requestPath==='/api/production-correction'||(requestPath==='/api/records'&&body.entity==='inventory_snapshot'&&body.payload?.status==='Đã mở chốt');
  const active=currentActionContext();
  const labels:Record<string,string>={save:'Lưu',send:'Gửi',review:'Xác nhận báo công',start:'Nhập trạm',pause:'Tạm ngưng',resume:'Tiếp tục',complete:'Xuất trạm','incident-create':'Báo sự cố','incident-confirm':'Xác nhận sự cố','incident-reply':'Gửi hướng xử lý','warehouse-duty':'Ghi nhận phụ kho'};
  const requestId=crypto.randomUUID();

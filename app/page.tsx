@@ -40,6 +40,7 @@ import {canPlanAction} from "../lib/production-plan-permissions.mjs";
 import { StandardToolbar, ToolbarPermissions, ExportPermissionContext, toolbar as toolbarConfig } from "../components/standard-toolbar/StandardToolbar";
 import { registerToolbarTerms, toolbarLocale, subscribeToolbarLocale, translateToolbar } from "../components/standard-toolbar/translations";
 import { LOCAL_TEST } from "../lib/runtime";
+import { rememberInventoryCommit, reopenFailure, canReopen } from "../lib/inventory-reopen";
 import { recordFetch, linkedRecordFetch, knownRecordRevision, acceptRecordRevision } from "../lib/record-fetch";
 import {enginePriorityTone} from '../lib/planning-display.mjs';
 import EngineReason from "../components/engine-reason";
@@ -1289,6 +1290,7 @@ const loadInventorySnapshots = async (): Promise<InventorySnapshot[]> => {
   if (browser) inventorySnapshotsPromise = request;
   return request;
 };
+class InventoryReopenError extends Error {}
 const saveInventorySnapshot = async (
   snapshot: InventorySnapshot,
   updatedBy: string,
@@ -1304,7 +1306,10 @@ const saveInventorySnapshot = async (
       updatedBy,
     }),
   });
-  if (!response.ok) throw new Error("Không thể lưu bản chốt tồn");
+  if (!response.ok) throw new InventoryReopenError(reopenFailure(response.status));
+  const receipt = await response.json().catch(() => null);
+  if (!receipt?.ok || receipt.payload?.id !== snapshot.id || receipt.payload.status !== "Đã mở chốt")
+    throw new InventoryReopenError(reopenFailure(0));
   assertCurrentClientSession(session);
   inventorySnapshotsCache = null;
 };
@@ -11298,6 +11303,7 @@ function WarehouseContent({
   const [showSnapshotConfirm, setShowSnapshotConfirm] = useState(false);
   const [selectedSnapshot, setSelectedSnapshot] =
     useState<InventorySnapshot | null>(null);
+  const [reopenError, setReopenError] = useState("");
   const [reopening, setReopening] = useState<InventorySnapshot | null>(null);
   const [savingSnapshot, setSavingSnapshot] = useState(false);
   const selectedWeekKey = snapshotWeek ? weekKeyOf(snapshotWeek) : "";
@@ -11518,6 +11524,8 @@ function WarehouseContent({
       const response = await fetch("/api/inventory-import", {method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({action:"commit",key:commitImportKey,week:weekKeyOf(commitWeek)})});
       const data = await response.json();
       if(!response.ok)throw Error(data.error || "Không thể chốt tồn kho.");
+      assertCurrentClientSession(session);
+      rememberInventoryCommit(data);
       const next:InventorySnapshot=data.snapshot;
       const nextSnapshots = [next, ...snapshots.map((item) => item.id===next.replacesSnapshotId?{...item,status:"Đã thay thế bằng phiên bản mới" as const,replacedBySnapshotId:next.id}:item)];
       inventorySnapshotsCache = nextSnapshots;
@@ -11554,13 +11562,47 @@ function WarehouseContent({
     }catch(error){setNoticeKind('error');setNotice(error instanceof Error?error.message:'Không thể hủy bản tải.');}
     finally{setImportingInventory(false);}
   };
+  const checkSnapshot = async () => {
+    if (!reopening || savingSnapshot) return;
+    setSavingSnapshot(true);
+    try {
+      const response = await recordFetch("/api/records?entity=inventory_snapshot", {cache:"reload"});
+      if (!response.ok) {
+        setReopenError([401,403].includes(response.status) ? reopenFailure(response.status) : "Chưa tải được trạng thái mới. Kiểm tra mạng rồi bấm “Kiểm tra bản chốt” lần nữa.");
+        return;
+      }
+      const {records} = await response.json();
+      assertCurrentClientSession(session);
+      const latest: InventorySnapshot[] = records.map((r:{payload:InventorySnapshot})=>r.payload);
+      const match = records.find((r:{key:string}) => r.key === reopening.id);
+      const current: InventorySnapshot | undefined = match?.payload;
+      if (current && (current.id !== reopening.id || current.weekKey !== reopening.weekKey || !match.revision))
+        throw new Error("Invalid snapshot");
+      inventorySnapshotsCache = latest;
+      setSnapshots(latest);
+      if (!current || !canReopen(current)) {
+        setReopening(null);
+        setNoticeKind("error");
+        setNotice(`Bản ${reopening.code} ${current ? 'có trạng thái “'+current.status+'”' : 'không còn trong danh sách'}. Không gửi lại yêu cầu. Kiểm tra lịch sử chốt tồn của tuần này.`);
+        return;
+      }
+      // Only adopt the exact record shown for a new, explicit confirmation.
+      acceptRecordRevision("inventory_snapshot", current.id, match.revision);
+      setReopening(current);
+      setReopenError("");
+    } catch {
+      if (session === clientSessionGeneration()) setReopenError("Chưa xác minh được bản chốt. Kiểm tra kết nối và bấm “Kiểm tra bản chốt” lần nữa.");
+    } finally {
+      setSavingSnapshot(false);
+    }
+  };
   const reopenSnapshot = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!reopening) return;
+    if (!reopening || savingSnapshot || reopenError) return;
     const reason = String(
       new FormData(event.currentTarget).get("reason") || "",
     ).trim();
-    if (!reason) return;
+    if (!reason) { notifyActionFailure("Nhập lý do mở chốt, không chỉ nhập khoảng trắng."); return; }
     setSavingSnapshot(true);
     try {
       const opened = {
@@ -11582,9 +11624,9 @@ function WarehouseContent({
       setNotice(
         `Đã mở bản chốt ${opened.code}. Bản cũ được giữ nguyên trong lịch sử; Kho có thể chốt lại tuần này.`,
       );
-    } catch {
-      setNoticeKind("error");
-      setNotice("Không thể mở chốt. Vui lòng thử lại.");
+    } catch (error) {
+      if (session === clientSessionGeneration())
+        setReopenError(error instanceof InventoryReopenError ? error.message : reopenFailure(0));
     } finally {
       setSavingSnapshot(false);
     }
@@ -11781,7 +11823,7 @@ toolbarConfig.action({"disabled": !snapshotsLoaded || importingInventory, disabl
             </>, true, "action"),
 toolbarConfig.action({"onClick": () => setShowInventorySearch((current) => !current)},<>⌕ Tra cứu</>, true, "lookup"),
 activeWeekSnapshot && (
-              toolbarConfig.action({"onClick": () => setReopening(reopenableWeekSnapshots[0] || null)},<>Mở chốt
+              toolbarConfig.action({"onClick": () => {setReopenError(""); setReopening(reopenableWeekSnapshots[0] || null);}},<>Mở chốt
               </>, true, "action")
             ),
 toolbarConfig.action({"type": "button","aria-pressed": belowSafetyOnly,"onClick": () => setBelowSafetyOnly((current) => !current)},<>Tồn dưới mức an toàn
@@ -12128,7 +12170,7 @@ toolbarConfig.action({"onClick": () => { setShowInventorySearch(false); setInven
             <FeedbackActionButton
               className="overlay"
               aria-label="Đóng"
-              onClick={() => setReopening(null)}
+              onClick={() => {if (!savingSnapshot) setReopening(null);}}
             />
             <aside className="drawer snapshot-panel">
               <div className="drawer-title">
@@ -12136,7 +12178,7 @@ toolbarConfig.action({"onClick": () => { setShowInventorySearch(false); setInven
                   <span>{reopening.code}</span>
                   <h2>Mở chốt tồn kho</h2>
                 </div>
-                <FeedbackActionButton onClick={() => setReopening(null)}>×</FeedbackActionButton>
+                <FeedbackActionButton onClick={() => {if (!savingSnapshot) setReopening(null);}}>×</FeedbackActionButton>
               </div>
               <form className="snapshot-confirm-body" onSubmit={reopenSnapshot} onInvalid={() => notifyActionFailure("Thông tin bắt buộc còn thiếu hoặc chưa hợp lệ. Kiểm tra các trường được đánh dấu trước khi tiếp tục.")}>
                 <p>
@@ -12148,6 +12190,7 @@ toolbarConfig.action({"onClick": () => { setShowInventorySearch(false); setInven
                   <span>BẢN CHỐT CẦN MỞ *</span>
                   <select
                     required
+                    disabled={savingSnapshot || !!reopenError}
                     value={reopening.id}
                     onChange={(event) => {
                       const selected = reopenableWeekSnapshots.find((item) => item.id === event.target.value);
@@ -12169,20 +12212,26 @@ toolbarConfig.action({"onClick": () => { setShowInventorySearch(false); setInven
                     placeholder="Nhập rõ nguyên nhân dữ liệu cần chốt lại"
                   />
                 </label>
+                <p role="status">{reopening.code} · {reopening.weekStart} – {reopening.weekEnd} · {reopening.status}</p>
+                {reopenError && <p role="alert">{reopenError}</p>}
                 <div className="snapshot-actions">
                   <FeedbackActionButton
                     type="button"
                     className="ghost-button"
-                    onClick={() => setReopening(null)}
+                    onClick={() => {if (!savingSnapshot) setReopening(null);}}
                   >
                     Hủy
                   </FeedbackActionButton>
-                  <FeedbackActionButton
+                  {reopenError ? (
+                    <FeedbackActionButton type="button" className="primary-button" disabled={savingSnapshot} onClick={checkSnapshot}>
+                      {savingSnapshot ? "Đang kiểm tra..." : "Kiểm tra bản chốt"}
+                    </FeedbackActionButton>
+                  ) : <FeedbackActionButton
                     className="primary-button snapshot-open"
                     disabled={savingSnapshot} disabledExplanation={"Thao tác đang được xử lý. Vui lòng chờ hoàn tất rồi thử lại."} type="submit"
                   >
                     {savingSnapshot ? "Đang xử lý..." : "Xác nhận mở chốt"}
-                  </FeedbackActionButton>
+                  </FeedbackActionButton>}
                 </div>
               </form>
             </aside>
