@@ -97,6 +97,17 @@ test('menu callbacks, disabled and permission props retain the approved v807 sna
    const logoutPersistence='                  await productionDisplayStore.settled();\n                  productionDisplayStore.suspend();\n';
    assert.equal(source.split(logoutPersistence).length,2,'one explicit logout persistence change');
    source=source.replace(logoutPersistence,'');
+   // PR74 adds read-only recovery and prevents closing/changing a pending target.
+   // Verify each new prop first, then compare every other action to v807.
+   for (const [added,previous,count] of [
+    ['() => {setReopenError(""); setReopening(reopenableWeekSnapshots[0] || null);}', '() => setReopening(reopenableWeekSnapshots[0] || null)', 1],
+    ['onClick={() => {if (!savingSnapshot) setReopening(null);}}', 'onClick={() => setReopening(null)}', 3],
+    ['disabled={savingSnapshot || !!reopenError}', '', 1],
+    ['type="button" className="primary-button" disabled={savingSnapshot} onClick={checkSnapshot}', 'type="button" className="primary-button"', 1],
+   ]) {
+    assert.equal(source.split(added).length-1,count,added);
+    source=source.replaceAll(added,previous);
+   }
   }
   assert.deepEqual(actionPropsFingerprint(file,source),expected,file);
  }
