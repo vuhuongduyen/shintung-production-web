@@ -1,3 +1,4 @@
+import {recordRevision} from '../../lib/record-revision.mjs';
 import {commitRecordWithAudit,recordAuditStatement} from '../../lib/record-mutation-audit.mjs';
 import {randomUUID} from 'node:crypto';
 import {monday,weekEnd} from '../../lib/production-plan.mjs';
@@ -61,5 +62,5 @@ export async function mutateInventoryImport(db,body,actor,clock=()=>new Date()){
  writes.push(recordAuditStatement(db,{entity:'inventory',key,before:record,after:next,actor,at:now,source:'inventory-import',action:'commit'},committed,guardArgs),recordAuditStatement(db,{entity:'inventory_snapshot',key:snapshot.id,before:null,after:snapshot,actor,at:now,source:'inventory-import',action:'create'},committed,guardArgs));
  const result=await db.batch(writes);
  if(result[0].meta.changes!==1||result[1].meta.changes!==1)fail('Dữ liệu tồn hoặc tuần chốt vừa thay đổi. Tải lại trước khi chốt.',409);
- return {record:{key,...next},snapshot};
+ return {record:{key,...next},snapshot,snapshotRevision:await recordRevision(snapshot)};
 }

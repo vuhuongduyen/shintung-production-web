@@ -1,3 +1,4 @@
+import {recordRevision} from '../lib/record-revision.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdtempSync,mkdirSync} from 'node:fs';
@@ -26,6 +27,7 @@ test('chốt links the chosen file and week atomically; wrong week and duplicate
  const a=(await mutateInventoryImport(db,{action:'upload',sourceFile:'A.xlsx',rows:sample},actor,clock)).record;
  const b=(await mutateInventoryImport(db,{action:'upload',sourceFile:'B.xlsx',rows:sample},actor,clock)).record;
  const closed=await mutateInventoryImport(db,{action:'commit',key:a.key,week:'2026-09-28'},actor,clock);
+ assert.equal(closed.snapshotRevision,await recordRevision((await db.prepare("SELECT payload FROM app_records WHERE entity='inventory_snapshot' AND record_key=?").bind(closed.snapshot.id).first()).payload));
  assert.equal(closed.record.weekKey,'2026-09-28');assert.equal(closed.snapshot.sourceImportKey,a.key);assert.equal(closed.snapshot.totalStock,13);
  assert.equal(closed.snapshot.weekEnd,'04/10/2026');
  await assert.rejects(()=>mutateInventoryImport(db,{action:'commit',key:b.key,week:'2026-09-28'},actor,clock),error=>error.status===409);
