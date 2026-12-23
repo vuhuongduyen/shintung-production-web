@@ -69,16 +69,16 @@ test('daily warehouse ACK unlocks and displays saved rows while background refre
 test('missing week blocks entry immediately, keeps lookup, and reopens only for the matching approved Line/week',async()=>{
  await reset();let posts=0;globalThis.fetch=async(url,opts)=>{if(opts?.method==='POST')posts++;return Response.json({...data,approvedSchedules:data.approvedSchedules.filter(s=>s.key!==`${week}:A`)});};const screen=await mount();
  try{
-  await until(()=>screen.host.querySelector('.actual-schedule-blocked'));
-  const warning=screen.host.querySelector('.actual-schedule-blocked');assert.match(warning.textContent,/02\/11\/2026.*Line A/);assert.equal(warning.getAttribute('role'),'alert');assert.equal(warning.getAttribute('data-operation-guidance'),'true');
+  await until(()=>screen.host.querySelector('.actual-schedule-status'));
+  const warning=screen.host.querySelector('.actual-schedule-status');assert.match(warning.textContent,/02\/11\/2026.*Line A/);assert.equal(warning.getAttribute('role'),'status');assert.doesNotMatch(warning.textContent,/Chưa có lịch/);
   assert.equal(screen.host.querySelector('.warehouse-duty'),null);assert.equal(screen.host.querySelector('#actual-reason').disabled,true);assert.equal(button(screen.host,'Lưu thay đổi').disabled,true);
   for(const b of screen.host.querySelectorAll('#hr-attendance-launch'))assert.equal(b.disabled,true);
   assert.equal(button(screen.host,'Thu hồi nhân sự'),undefined);
   assert.equal(screen.host.querySelector('[aria-label="Tuần kế hoạch"]').disabled,false);
-  await choose(lineSelect(screen.host),'B');await until(()=>screen.host.querySelector('.actual-day-note'));assert.equal(screen.host.querySelector('.actual-schedule-blocked'),null);
+  await choose(lineSelect(screen.host),'B');await until(()=>screen.host.querySelector('.actual-day-note'));assert.equal(screen.host.querySelector('.actual-schedule-status'),null);
   await act(async()=>button(screen.host,'Phụ kho').click());assert.ok(screen.host.querySelector('.warehouse-duty'));
-  await choose(lineSelect(screen.host),'A');await until(()=>screen.host.querySelector('.actual-schedule-blocked'));assert.equal(screen.host.querySelector('.warehouse-duty'),null);
-  await input(screen.host.querySelector('[aria-label="Tuần kế hoạch"]'),'2026-11-09');await until(()=>screen.host.querySelector('.actual-day-note'));assert.equal(screen.host.querySelector('.actual-schedule-blocked'),null);
+  await choose(lineSelect(screen.host),'A');await until(()=>screen.host.querySelector('.actual-schedule-status'));assert.equal(screen.host.querySelector('.warehouse-duty'),null);
+  await input(screen.host.querySelector('[aria-label="Tuần kế hoạch"]'),'2026-11-09');await until(()=>screen.host.querySelector('.actual-day-note'));assert.equal(screen.host.querySelector('.actual-schedule-status'),null);
   assert.equal(posts,0);
  }finally{await screen.close();store.clear();clearProductionSnapshot();}
 });
@@ -88,7 +88,7 @@ test('removed approval blocks a retained edited calendar after background refres
  try{
   await until(()=>screen.host.querySelector('.actual-day-note'));await input(screen.host.querySelector('.actual-day-note'),'UNSAVED');
   approved=false;await act(async()=>window.dispatchEvent(new CustomEvent('onspa-production-updated')));
-  await until(()=>screen.host.querySelector('.actual-schedule-blocked'));
+  await until(()=>screen.host.querySelector('.actual-schedule-status'));
   assert.equal(screen.host.querySelector('.actual-day-note'),null);assert.equal(button(screen.host,'Lưu thay đổi').disabled,true);assert.equal(screen.host.querySelector('.warehouse-duty'),null);
   await act(async()=>button(screen.host,'Lưu thay đổi').click());assert.equal(posts,0);
  }finally{await screen.close();store.clear();clearProductionSnapshot();}
@@ -96,14 +96,21 @@ test('removed approval blocks a retained edited calendar after background refres
 
 
 test('missing schedule guidance follows the matching persisted workflow stage after refresh',async()=>{
- await reset();let stage='draft';globalThis.fetch=async()=>Response.json({...data,approvedSchedules:data.approvedSchedules.filter(s=>s.key!==`${week}:A`),scheduleReadiness:[{key:`${week}:A`,stage},{key:`${week}:B`,stage:'pending'}]});const screen=await mount();
+ await reset();const messages=[];const collect=e=>messages.push(e.detail.message);
+ window.addEventListener('onspa-action-feedback',collect);
+ let stage='draft';globalThis.fetch=async()=>Response.json({...data,approvedSchedules:data.approvedSchedules.filter(s=>s.key!==`${week}:A`),scheduleReadiness:[{key:`${week}:A`,stage},{key:`${week}:B`,stage:'pending'}]});const screen=await mount();
  try{
   for(const [next,pattern] of [['draft',/QLSX chưa xác nhận/],['await-sync',/chưa đồng bộ sang KHSX/],['pending',/Đang chờ KHSX xét duyệt/],['rejected',/KHSX đã từ chối/]]){
    stage=next;await act(async()=>window.dispatchEvent(new CustomEvent('onspa-production-updated')));
-   await until(()=>pattern.test(screen.host.querySelector('.actual-schedule-blocked')?.textContent||''));
+   const trigger=()=>button(screen.host,'Lưu thay đổi')?.closest('[data-feedback-button]');
+   await until(()=>pattern.test(trigger()?.title||''));
+   assert.doesNotMatch(screen.host.textContent, /Chưa có lịch làm việc được duyệt/);
+   assert.equal(messages.length,0);
+   await act(async()=>trigger().click());
+   assert.match(messages.pop(),pattern);
    assert.equal(screen.host.querySelector('.warehouse-duty'),null);assert.equal(button(screen.host,'Lưu thay đổi').disabled,true);
   }
- }finally{await screen.close();store.clear();clearProductionSnapshot();}
+ }finally{window.removeEventListener('onspa-action-feedback',collect);await screen.close();store.clear();clearProductionSnapshot();}
 });
 test('a 503 HTML response preserves the duty draft and identifies the affected date without retrying',async()=>{
  await reset();const realNow=Date.now;Date.now=()=>Date.parse('2026-11-02T04:00Z');
@@ -127,4 +134,22 @@ test('a 503 HTML response preserves the duty draft and identifies the affected d
   assert.equal(picker.value,'SYNTHETIC-NV');
   assert.equal(posts,1);
  }finally{Date.now=realNow;await screen.close();store.clear();clearProductionSnapshot();}
+});
+
+test('approved week never flashes missing-week guidance during initial bind or Line change',async()=>{
+ await reset();globalThis.fetch=async()=>Response.json(data);
+ const alerts=[];
+ const observer=new MutationObserver(records=>{
+  for(const record of records)for(const node of record.addedNodes){
+   if(node.nodeType===1&&/Chưa có lịch làm việc được duyệt/.test(node.textContent))alerts.push(node.textContent);
+  }
+ });
+ observer.observe(document.body,{childList:true,subtree:true});
+ const screen=await mount();
+ try{
+  await until(()=>screen.host.querySelector('.actual-day-note'));
+  await choose(lineSelect(screen.host),'B');
+  await until(()=>screen.host.querySelector('.actual-day-note')?.value==='SAVED-B');
+  assert.deepEqual(alerts,[]);
+ }finally{observer.disconnect();await screen.close();store.clear();clearProductionSnapshot();}
 });
