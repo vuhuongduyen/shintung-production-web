@@ -46,3 +46,30 @@ for(const selected of ['', 'CURRENT'])test(`adding a row never copies an ineligi
   await act(async()=>[...host.querySelectorAll('tbody tr:first-child button')].find(b=>b.textContent.trim()==='+ Thêm dòng').click());const selectors=host.querySelectorAll('tbody select');assert.equal(selectors[0].value,'OLD');assert.equal(selectors[0].disabled,true);assert.equal(selectors[1].value,'');if(selected)await act(async()=>{selectors[1].value=selected;selectors[1].dispatchEvent(new Event('change',{bubbles:true}));});assert.equal(selectors[1].value,selected);assert.ok(![...selectors[1].options].some(o=>o.value==='OLD'));
  }finally{await act(async()=>root.unmount());host.remove();}
 });
+
+test('B → A picker follows date, cancellation, recall and onward loan without changing home Line',async t=>{
+ const week='2026-10-19',at=time=>week+'T'+time+':00+07:00';
+ t.mock.method(Date,'now',()=>Date.parse(at('10:00')));
+ const host=document.createElement('div');document.body.append(host);const root=createRoot(host);
+ const employees=[{id:'B1',name:'Loan',line:'B'},{id:'B2',name:'Unrelated',line:'B'}];
+ const loan={kind:'line-movement',id:'in',line:'B',destinationLine:'A',employees:['B1'],approved:true,effectiveAt:at('08:00'),endsAt:at('17:00')};
+ const render=async(line,events)=>{
+  await act(async()=>root.render(React.createElement(ToolbarPermissions.Provider,{value:()=>true},React.createElement(Entry,{key:line,line,week,events,employees,allowed:true,busy:false,save:async()=>false}))));
+  return [...host.querySelector('tbody select').options].slice(1).map(o=>o.value);
+ };
+ try{
+  assert.deepEqual(await render('A',[loan]),['B1']);
+  const picker=host.querySelector('[aria-label="Ngày phụ kho"]');
+  await act(async()=>{picker.value='2026-10-20';picker.dispatchEvent(new Event('change',{bubbles:true}));});
+  assert.equal(host.querySelector('tbody select').options.length,1);
+  assert.deepEqual(await render('B',[loan]),['B2']);
+  assert.deepEqual(await render('A',[{...loan,effectiveAt:at('13:00')}]),['B1']);
+  assert.deepEqual(await render('A',[loan,{kind:'attendance-cancel',supersedes:'in'}]),[]);
+  assert.deepEqual(await render('A',[{...loan,approved:false}]),[]);
+  for(const destinationLine of ['B','C']){
+   const onward={...loan,id:'out',line:'A',destinationLine,parentMovementIds:['in']};
+   assert.deepEqual(await render('A',[loan,onward]),[]);
+  }
+  assert.equal(employees[0].line,'B');
+ }finally{await act(async()=>root.unmount());host.remove();}
+});

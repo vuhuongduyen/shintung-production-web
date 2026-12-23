@@ -483,6 +483,18 @@ async function mutateProductionWorkflowInternal(db, body, actor, catalog = [], r
   const statePromise=activation.policy?.active&&dailyAttendanceActions.has(action)?calendarPromise.then(calendar=>dailyAttendanceContext(mutationReads,actor,calendar,body)):readProductionWorkflow(mutationReads,{...actor,line:null},catalog,{includeDerivedHours:!body.stageEntries,stageValidation:Boolean(body.stageEntries)});
   const [state,calendar]=await Promise.all([statePromise,calendarPromise]);
   const events = state.events.filter(e=>!e.voided&&!e.historicalImport), now = new Date().toISOString();
+  // Use the same interval rules as warehouse duty, including returns mid-task.
+  // Remove only the edited fact after resolving superseded records.
+  function checkWorkInterval(line,ids,effectiveAt,endsAt,editingId=null){
+    const selected=new Set(ids.map(upper));
+    const people=state.employees.filter(person=>selected.has(upper(person.id)));
+    const eligible=transferStaffCandidates({
+      references:state.approvedSchedules,employees:people,line,effectiveAt,endsAt,
+      events:editingId?effectiveAttendance(events).filter(e=>e.id!==editingId):events,
+    });
+    if(eligible.length!==selected.size)
+      fail(`Nhân viên không có mặt đủ khoảng giờ tại Line ${line}. Kiểm tra giờ chuyển, giờ thu hồi và lịch làm việc rồi chọn lại khoảng giờ.`,409);
+  }
   if(body.stageEntries){
     const effectiveAt=iso(body.effectiveAt,actor);
     if(action==='extra'){const order=expectedOrder(state.orders,body.orderId),date=vnMoment(effectiveAt).date,actual=resolveSchedule(calendar,weekOf(date),order.line);if(hasScheduledWorkday([{...actual,line:order.line}],order.line,date))fail(extraWorkBlockedMessage);}
@@ -664,6 +676,7 @@ async function mutateProductionWorkflowInternal(db, body, actor, catalog = [], r
         const directory=new Map(state.employees.map(p=>[upper(p.id),p]));
         fail(attendanceConflictMessage(actor,overlap,employees,directory),409);
       }
+      if(isManagerWork(absenceType))checkWorkInterval(line,employees,effectiveAt,endsAt,original.id);
       event={...original,id:crypto.randomUUID(),kind:'line-absence',sourceId:null,line,absenceType,employees,count:employees.length,employeeDetails:eventEmployees({employees},state.employees),effectiveAt,endsAt,openArrival:false,approved:true,supersedes:original.id,before:original,reason,recordedAt:now,actor:actor.login,requestIdempotency:requestId||undefined};
       affected={...event,employees:[...new Set([...employees,...original.employees])],before:original};
     } else {
@@ -707,6 +720,7 @@ async function mutateProductionWorkflowInternal(db, body, actor, catalog = [], r
     if(!isManagerWork(absenceType))assertHrAttendancePeriod(vnMoment(effectiveAt).date);
     const overlap=effectiveAttendance(events,true).find(e=>e.id!==original.id&&(isManagerWork(original.absenceType)||!isManagerWork(e.absenceType))&&["absence","line-absence","attendance-override"].includes(e.kind)&&e.employees?.some(id=>original.employees.includes(id))&&Date.parse(e.effectiveAt)<Date.parse(endsAt)&&Date.parse(e.endsAt)>Date.parse(effectiveAt));
     if(overlap)fail(attendanceConflictMessage(actor,overlap,original.employees,new Map(state.employees.map(p=>[upper(p.id),p]))),409);
+    if(isManagerWork(absenceType))checkWorkInterval(original.line,original.employees,effectiveAt,endsAt,original.id);
     const revised={...original,id:crypto.randomUUID(),supersedes:original.id,approvedFrom:original.approved===false?original.id:undefined,kind,absenceType,effectiveAt,endsAt,openArrival:false,
       approved:true,recordedAt:now,actor:actor.login,reason:absenceType,requestIdempotency:requestId||undefined,before:{...original},after:{effectiveAt,endsAt,absenceType,openArrival:false}};
     await commit(db,actor,now,[revised,...automaticHrAdjustments([revised])]);return {event:revised,pendingHours:!revised.approved};
@@ -759,6 +773,7 @@ async function mutateProductionWorkflowInternal(db, body, actor, catalog = [], r
       if(duplicate)fail(`${attendanceConflictMessage(actor,duplicate,employees,directory)} Chưa lưu ngày nào.`,409);
       if(action==="line-absence"&&isManagerWork(absenceType)&&employees.some(id=>!isPresent(reference,events,id,line,date,startMinute,part)))
         fail(`Ngày ${date}: nhân viên đã nghỉ hoặc không thuộc lịch Line. Chưa lưu ngày nào.`,409);
+      if(isManagerWork(absenceType))checkWorkInterval(line,employees,start,end);
       created.push({id:crypto.randomUUID(),...(personal?{attendanceScope:'employee'}:{}),rangeId,rangeFrom:fromDate,rangeTo:toDate,kind:action,sourceId:null,line,count:employees.length,employees,employeeDetails:eventEmployees({employees},state.employees),
         effectiveAt:start,endsAt:end,openArrival,recordedAt:now,actor:actor.login,reason,absenceType,approved:true,requestIdempotency:requestId||undefined});
     }
