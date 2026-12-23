@@ -11,11 +11,11 @@ import {warehouseHelpers,dutyRows,latestDuty,dutyDates} from '../lib/warehouse-d
 import {productionRequestId} from '../lib/production-request-id.mjs';
 import {notifyActionFailure} from '../lib/action-feedback';
 type Row=Record<string,any>;
-export default function WarehouseDuty({week,line,employees,events,allowed,busy,save}:{week:string;line:string;employees:Row[];events:Row[];allowed:boolean;busy:boolean;save:(body:Row)=>Promise<boolean>}){
+export default function WarehouseDuty({week,line,employees,events,reference,allowed,busy,save}:{week:string;line:string;employees:Row[];events:Row[];reference?:Row;allowed:boolean;busy:boolean;save:(body:Row)=>Promise<boolean>}){
  const locale=useSyncExternalStore(subscribeToolbarLocale,toolbarLocale,()=> 'vi'),t=(s:string)=>translateToolbar(s,locale);
- const candidates=useMemo(()=>warehouseHelpers(employees,line),[employees,line]);
  const dates=dutyDates(week);
  const [day,setDay]=useState(()=>dates.filter(d=>d<=dutyWindow().today).at(-1)||week);
+ const candidates=useMemo(()=>warehouseHelpers(employees,line,day,events,reference),[employees,line,day,events,reference]);
  const [now,setNow]=useState(()=>Date.now());
  useEffect(()=>{const timer=setInterval(()=>setNow(Date.now()),30000);return ()=>clearInterval(timer);},[]);
  const warning=dutyDateError(day,now);

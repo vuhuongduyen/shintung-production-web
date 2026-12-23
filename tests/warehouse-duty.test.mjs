@@ -102,3 +102,23 @@ test('schedule readiness is projected from Capacity and used by blocked saves wi
   assert.deepEqual((await db.prepare('SELECT * FROM app_records ORDER BY entity,record_key').all()).results,before);
  }
 }));
+
+test('B → A: accept the borrowed interval, reject crossing the return on create and edit',()=>fixture(async db=>{
+ const at=time=>week+'T'+time+':00+07:00';
+ const employees=['OTHER-LINE'];
+ const move={id:'loan',kind:'line-movement',line:'B',destinationLine:'A',employees,effectiveAt:at('09:00'),endsAt:at('11:00'),approved:true};
+ await db.prepare('INSERT INTO app_records VALUES(?,?,?,?,?)').bind('production_event',move.id,JSON.stringify(move),'TEST',week).run();
+ const duty=(start,end)=>({...payload(),rows:[{date:week,employee:employees[0],start,end}]});
+ await assert.rejects(()=>mutateProductionWorkflow(db,duty('08:30','09:30'),manager),{status:409});
+ await assert.rejects(()=>mutateProductionWorkflow(db,duty('10:30','11:30'),manager),{status:409});
+ const result=await mutateProductionWorkflow(db,duty('09:00','10:00'),manager);
+ const fact=result.events.find(e=>e.kind==='line-absence');
+ assert.deepEqual(fact.employees,employees);
+ assert.equal(fact.line,'A');
+ const edit={action:'attendance-edit',attendanceId:fact.id,employees,line:'A',effectiveAt:at('09:30'),endsAt:at('11:30'),reason:'TEST'};
+ await assert.rejects(()=>mutateProductionWorkflow(db,edit,manager),{status:409});
+ await mutateProductionWorkflow(db,{...edit,endsAt:at('10:00')},manager);
+ const other={action:'line-absence',employees,line:'A',absenceType:'CV khác',effectiveAt:at('10:00'),endsAt:at('11:30'),reason:'TEST'};
+ await assert.rejects(()=>mutateProductionWorkflow(db,other,manager),{status:409});
+ await mutateProductionWorkflow(db,{...other,endsAt:at('11:00')},manager);
+}));

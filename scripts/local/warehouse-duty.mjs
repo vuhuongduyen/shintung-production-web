@@ -23,7 +23,7 @@ export function buildWarehouseDuty({body,state,actor,now,canManage,permitted,aff
  const ids=body.rows.map(r=>String(r.rowId||r.date));
  if(new Set(ids).size!==ids.length||ids.some(id=>!/^[-a-zA-Z0-9]{1,80}$/.test(id)||untouched.some(row=>row.rowId===id)))fail('Dòng phụ kho không hợp lệ hoặc bị trùng.');
  if(before.some(r=>r.date===date&&r.attendanceId&&!ids.includes(r.rowId)))fail('Dùng Hủy để hủy khoảng phụ kho đã ghi nhận.',409);
- const candidates=warehouseHelpers(state.employees,line),created=[],rows=[];
+ const candidates=warehouseHelpers(state.employees,line,date,state.events,reference),created=[],rows=[];
  for(const input of [...body.rows].sort((a,b)=>a.date.localeCompare(b.date))){
   const date=input.date,rowId=String(input.rowId||date),previous=before.find(r=>r.rowId===rowId);
   if(previous&&previous.date!==date)fail('Không thể đổi ngày của dòng phụ kho.');
@@ -38,7 +38,7 @@ export function buildWarehouseDuty({body,state,actor,now,canManage,permitted,aff
   if(unchangedIncomplete){rows.push(row);continue;}
   const position=body.rows.indexOf(input)+1;
   const label='Dòng '+position+(row.employee?' · '+row.employee:'')+(row.start&&row.end?' · '+row.start+'–'+row.end:'');
-  if(row.employee&&!candidates.some(p=>p.id===row.employee))fail(`Ngày ${date}, dòng ${position}. Chọn nhân viên đang làm việc thuộc Line ${line}.`);
+  if(row.employee&&!candidates.some(p=>p.id===row.employee))fail(`Ngày ${date}, dòng ${position}. Chọn nhân viên đang làm việc thuộc Line ${line}. Kiểm tra ngày chuyển và giờ thu hồi nhân sự.`);
   if((row.start||row.end)&&!row.employee)fail(`${label}. Chọn nhân viên trước khi nhập giờ.`);
   if(row.start&&!validTime(row.start)||row.end&&!validTime(row.end)||row.end&&(!row.start||row.end<=row.start))fail(`${label}. Nhập giờ 24h và Đến giờ sau Từ giờ.`);
   if(!row.end){rows.push(row);continue;}
