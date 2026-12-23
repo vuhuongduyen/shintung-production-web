@@ -1,3 +1,4 @@
+import {signInUser} from './user-login-id.mjs';
 const COOKIE='__Host-onspa_session';
 const SETUP_COOKIE='__Host-onspa_setup';
 const SETUP_LOGIN='SETUP_ADMIN';
@@ -140,7 +141,7 @@ export async function passwordAuth(request,env){
  if(!identifier||identifier.length>100||password.length<4||password.length>64)return reply({error:'ID hoặc mật khẩu không đúng.'},401);
  const ip=request.headers.get('cf-connecting-ip')||'unknown';
  const ipBucket='ip:'+await tokenHash(ip),accountBucket='account:'+await tokenHash(identifier.toLowerCase());
- const candidate=await userRecord(db,identifier),login=candidate?.login||identifier;
+ const candidate=await signInUser(db,identifier),login=candidate?.login||identifier;
  const account=await db.prepare('SELECT * FROM auth_accounts WHERE login=?').bind(login).first();
  const computed=await derive(password,account?.password_salt||'onspa-invalid-account',account?.iterations||iterations);
  const expected=account?.password_hash||'0'.repeat(64);let diff=computed.length^expected.length;for(let i=0;i<64;i++)diff|=computed.charCodeAt(i)^expected.charCodeAt(i);
