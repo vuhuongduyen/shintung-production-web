@@ -7678,6 +7678,7 @@ function AppSidebar({
 }
 
 type SystemUser = {
+  loginId?: string;
   company: string;
   department: string;
   login: string;
@@ -8206,7 +8207,7 @@ function UserManagementV2() {
       (departmentFilter === "Tất cả bộ phận" ||
         user.department === departmentFilter) &&
       (!normalizedUserQuery ||
-        `${user.login} ${user.name}`
+        `${user.loginId || user.login} ${user.name}`
           .toLocaleLowerCase("vi")
           .includes(normalizedUserQuery)),
   );
@@ -8261,13 +8262,44 @@ function UserManagementV2() {
       setNotice("Mật khẩu nhập lại chưa khớp.");
       return;
     }
+    const id = String(fd.get("login") || "").trim();
+    if (!id) { setNotice("Nhập ID đăng nhập."); return; }
+    if (editing && id !== (editing.loginId || editing.login)) {
+      if (password || confirmPassword) {
+        setNotice("Hãy để trống cả hai ô mật khẩu khi đổi ID. Bạn có thể đổi mật khẩu sau.");
+        return;
+      }
+      if (!confirm(`Chỉ đổi ID đăng nhập từ ${editing.loginId || editing.login} sang ${id}? Mật khẩu, quyền, Line và lịch sử được giữ nguyên. Lưu riêng các thay đổi khác.`)) return;
+      setSaving(true);
+      try {
+        const response = await recordFetch("/api/records", {
+          method:"POST", headers:{"content-type":"application/json"},
+          body: JSON.stringify({entity:"users",key:editing.login,renameLogin:id,payload:{login:editing.login}}),
+        });
+        if (session !== clientSessionGeneration()) return;
+        if (!response.ok) {setNotice(await adminApiError(response,"Không thể đổi ID. Hãy kiểm tra lại danh sách."));return;}
+        const updated: SystemUser = (await response.json()).payload;
+        if (session !== clientSessionGeneration()) return;
+        const next = users.map(user => user.login === editing.login ? updated : user);
+        rememberSystemUsers(next);
+        setUsers(next);
+        permissionRecordsCache = null;
+        setEditing(updated);
+        setNotice(`Đã đổi ID đăng nhập thành ${id}. Các thông tin khác được giữ nguyên.`);
+      } catch {
+        setNotice("Chưa xác minh được kết quả đổi ID. Kiểm tra lại danh sách trước khi thử lại.");
+      } finally { setSaving(false); }
+      return;
+    }
     const u: SystemUser = {
       company: String(fd.get("company")),
       department: String(fd.get("department")),
-      login: String(fd.get("login")),
+      login: editing?.login || String(fd.get("login")).trim(),
+      loginId: editing?.loginId,
       name: String(fd.get("name")),
       email: String(fd.get("email") || "").trim(),
       role: formUser.authMode === "quick_line" ? "USER" : String(fd.get("role") || "USER"),
+      ...(formUser.line ? {line:formUser.line} : {}),
       ...(formUser.authMode === "quick_line" ? {authMode: formUser.authMode, line: formUser.line} : {}),
       phone: formUser.phone || "",
       mobile: formUser.mobile || "",
@@ -8280,6 +8312,7 @@ function UserManagementV2() {
       body: JSON.stringify({
         entity: "users",
         key: u.login,
+        createOnly: !editing,
         payload: u,
         updatedBy: "vthduyen",
       }),
@@ -8334,7 +8367,7 @@ function UserManagementV2() {
   };
   const remove = async () => {
     if (!editing) return;
-    if (confirm(`Xóa người dùng ${editing.login}?`)) {
+    if (confirm(`Xóa người dùng ${editing.loginId || editing.login}?`)) {
       setSaving(true);
       const response = await recordFetch("/api/records", {
         method: "POST",
@@ -8370,7 +8403,7 @@ function UserManagementV2() {
       setNotice(
         "Đã xóa người dùng. Dữ liệu xóa vẫn được lưu để có thể khôi phục. / 已刪除使用者並保留可復原紀錄。",
       );
-      setDeletedLogin(editing.login);
+      setDeletedLogin(editing.loginId || editing.login);
     }
   };
   return (
@@ -8420,7 +8453,7 @@ toolbarSearchOpen && toolbarConfig.group([toolbarConfig.field("TRA THEO",[toolba
                 <tr key={u.login}>
                   <DataCell kind="code">{u.company || "—"}</DataCell>
                   <DataCell>{departmentName(departments, u.department)}</DataCell>
-                  <DataCell kind="code" className="user-login">{u.login}</DataCell>
+                  <DataCell kind="code" className="user-login">{u.loginId || u.login}</DataCell>
                   <DataCell>{u.name}</DataCell>
                   <DataCell>{u.role || "USER"}</DataCell>
                   <DataCell>{u.authMode === "quick_line" ? `Nút Vào Line ${u.line} · Không mật khẩu` : "ID / Mật khẩu"}</DataCell>
@@ -8460,7 +8493,7 @@ toolbarSearchOpen && toolbarConfig.group([toolbarConfig.field("TRA THEO",[toolba
             <div className="detail-header">
               <div>
                 <p>{editing ? "CẬP NHẬT NGƯỜI DÙNG" : "THÊM NGƯỜI DÙNG"}</p>
-                <h2>{editing ? editing.login : "Tài khoản mới"}</h2>
+                <h2>{editing ? editing.loginId || editing.login : "Tài khoản mới"}</h2>
                 <span>
                   {editing ? editing.name : "Nhập đầy đủ thông tin bên dưới"}
                 </span>
@@ -8502,8 +8535,10 @@ toolbarSearchOpen && toolbarConfig.group([toolbarConfig.field("TRA THEO",[toolba
                 <input
                   name="login"
                   required
-                  defaultValue={formUser.login}
-                  readOnly={!!editing}
+                  defaultValue={formUser.loginId || formUser.login}
+                  maxLength={100}
+                  readOnly={formUser.authMode === "quick_line" || saving}
+                  autoComplete="off"
                 />
               </label>
               <label>
@@ -9359,7 +9394,7 @@ function PermissionManagement() {
       (departmentFilter === "Tất cả bộ phận" ||
         record.department === departmentFilter) &&
       (!normalizedPermissionQuery ||
-        `${record.login} ${record.name}`
+        `${users.find(user=>user.login===record.login)?.loginId || record.login} ${record.name}`
           .toLocaleLowerCase("vi")
           .includes(normalizedPermissionQuery)),
   );
@@ -9581,7 +9616,7 @@ toolbarSearchOpen && toolbarConfig.group([toolbarConfig.field("TRA THEO",[toolba
                     <tr key={record.login}>
                       <DataCell kind="code">{record.company}</DataCell>
                       <DataCell>{departmentName(departments, record.department)}</DataCell>
-                      <DataCell kind="code" className="user-login">{record.login}</DataCell>
+                      <DataCell kind="code" className="user-login">{systemUser?.loginId || record.login}</DataCell>
                       <DataCell>{record.name}</DataCell>
                       <DataCell>
                         <details className="permission-summary">
@@ -9692,12 +9727,10 @@ toolbarSearchOpen && toolbarConfig.group([toolbarConfig.field("TRA THEO",[toolba
               <label>
                 <span>ID đăng nhập *</span>
                 {editing ? (
-                  <input
-                    name="login"
-                    required
-                    readOnly
-                    value={formRecord.login}
-                  />
+                  <>
+                    <input type="hidden" name="login" value={formRecord.login} />
+                    <input readOnly value={selectedUser?.loginId || formRecord.login} />
+                  </>
                 ) : (
                   <select
                     name="login"
@@ -9716,7 +9749,7 @@ toolbarSearchOpen && toolbarConfig.group([toolbarConfig.field("TRA THEO",[toolba
                       )
                       .map((user) => (
                         <option key={user.login} value={user.login}>
-                          {user.login} · {user.name}
+                          {user.loginId || user.login} · {user.name}
                         </option>
                       ))}
                   </select>

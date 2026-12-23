@@ -1,3 +1,4 @@
+import {prepareUserEdit,userWrite} from './user-login-id.mjs';
 import {assignedSkuMasterGrants} from '../lib/sku-master-user-grants.mjs';
 import {closeLegacyReport} from '../scripts/local/production-legacy-close.mjs';
 import {productionReadBatch} from './production-read-batch.mjs';
@@ -556,6 +557,10 @@ async function handleSiteApi(request,env,timing){
   const actualRevision=await recordRevision(oldRow?.payload);
   if(!Object.hasOwn(body,'expectedRevision')||body.expectedRevision!==actualRevision)
    return json({error:conflictMessage,current:old,updatedBy:oldRow?.updated_by||null,updatedAt:oldRow?.updated_at||null,revision:actualRevision},409);
+  if(body.entity==='users'){
+   const error=prepareUserEdit(body,old);
+   if(error)return json({error},409);
+  }
   if(body.entity==='inventory_snapshot'&&(!old||!['Đã chốt','Đã được Production_engine sử dụng'].includes(old.status)||body.payload.status!=='Đã mở chốt'||!String(body.payload.reopenReason||'').trim()||body.payload.weekKey!==old.weekKey||JSON.stringify(body.payload.items)!==JSON.stringify(old.items)))return json({error:'Chỉ được mở bản chốt hiện có với lý do; tạo bản chốt qua chọn file và tuần.'},409);
   if(body.createOnly&&old)return json({error:'Bản ghi đã tồn tại'},409);
   if(body.entity==='demand_event'&&!old){const v=await validateNewDemand(env.DB,body.payload,await loadCatalog());if(Object.keys(v.fields).length)return json({error:'Demand không hợp lệ',fields:v.fields},400);}
@@ -568,11 +573,11 @@ async function handleSiteApi(request,env,timing){
   const singlePending=body.entity==='bom_change'&&p.status==='Chờ xác nhận';
   const pendingGuard="NOT EXISTS(SELECT 1 FROM app_records bc WHERE bc.entity='bom_change' AND bc.record_key<>? AND json_extract(bc.payload,'$.status')='Chờ xác nhận' AND (json_extract(bc.payload,'$.sku')=? OR EXISTS(SELECT 1 FROM json_each(bc.payload,'$.skus') WHERE value=?)))";
   const pendingBindings=[body.key,p.sku,p.sku];
-  const write=oldRow
+  const write=body.entity==='users'?userWrite(env.DB,body.key,oldRow,nextPayload,actor.login,now):oldRow
    ?singlePending?env.DB.prepare(`UPDATE app_records SET payload=?,updated_by=?,updated_at=? WHERE entity=? AND record_key=? AND payload=? AND ${pendingGuard}`).bind(nextPayload,actor.login,now,body.entity,body.key,oldRow.payload,...pendingBindings):env.DB.prepare('UPDATE app_records SET payload=?,updated_by=?,updated_at=? WHERE entity=? AND record_key=? AND payload=?').bind(nextPayload,actor.login,now,body.entity,body.key,oldRow.payload)
    :singlePending?env.DB.prepare(`INSERT INTO app_records(entity,record_key,payload,updated_by,updated_at) SELECT ?,?,?,?,? WHERE ${pendingGuard} ON CONFLICT(entity,record_key) DO NOTHING`).bind(body.entity,body.key,nextPayload,actor.login,now,...pendingBindings):env.DB.prepare('INSERT INTO app_records(entity,record_key,payload,updated_by,updated_at) VALUES(?,?,?,?,?) ON CONFLICT(entity,record_key) DO NOTHING').bind(body.entity,body.key,nextPayload,actor.login,now);
   const results=await env.DB.batch([write,env.DB.prepare('INSERT INTO app_records(entity,record_key,payload,updated_by,updated_at) SELECT ?,?,?,?,? WHERE changes()=1').bind('admin_audit',crypto.randomUUID(),JSON.stringify({entity:body.entity,key:body.key,before:old,after:p,actor:actor.login,userId:actor.userId,at:now}),actor.login,now),...(body.entity==='users'&&old?.authMode==='quick_line'?[env.DB.prepare('UPDATE auth_sessions SET revoked_at=? WHERE login=? AND revoked_at IS NULL AND changes()=1').bind(Date.now(),body.key)]:[])]);
-  if(results[0].meta.changes!==1)return json({error:conflictMessage},409);
+  if(results[0].meta.changes!==1)return json({error:body.entity==='users'?'ID hoặc email đã được sử dụng, hoặc tài khoản vừa thay đổi. Hãy kiểm tra lại danh sách trước khi lưu.':conflictMessage},409);
   return json({ok:true,payload:p,updatedAt:now,revision:await recordRevision(nextPayload)});
  }catch(e){console.error('Site API',e.message);const expected=e instanceof PlanError||e.linePlanAccessError===true||['/api/labor-reference-snapshot-import','/api/quick-line-plan-access','/api/warehouse-sheet/bridge','/api/warehouse-sheet/setup','/api/sku-transfer','/api/change-requests','/api/warehouse-confirm','/api/warehouse-backfill','/api/production-history-import','/api/user-permission-setup','/api/production-hr-hours','/api/production-report','/api/production-correction','/api/production-examples','/api/basic-master-cancel','/api/capacity','/api/employees','/api/inventory-import','/api/forecast-import','/api/production-allocation','/api/production-allocation-scope','/api/production-workflow','/api/production-order-pages','/api/linked-records','/api/sku-unit-import','/api/bom-bulk','/api/bom-change','/api/bom','/api/bom-pdf-reconciliation'].includes(path);return json({error:expected?e.message:'Không thực hiện được thao tác; vui lòng thử lại.',...(e instanceof PlanError?{details:e.details.map(({id,sku,reason})=>({id,sku,reason}))}:{})},expected?e.status||400:500);}
 }
