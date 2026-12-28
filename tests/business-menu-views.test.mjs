@@ -63,3 +63,30 @@ test('every business menu opens with view baseline while administrative/recovery
  assert.equal(ctx.open(user,'users'),false);
  for(const child of ['labor-adjustment','data-recovery','unknown'])assert.equal(ctx.open(user,'production',child),false,child);
 });
+
+test('plan summary review flag matches actual Capacity authorization without changing grants',async()=>{
+ const base=resolve(root,'.local-data/tests');mkdirSync(base,{recursive:true});
+ const c=await openDatabase(mkdtempSync(resolve(base,'review-scope-')));
+ try{
+  await migrate(c.db);
+  const secret=crypto.randomUUID(),pw=await passwordRecord(secret);
+  const put=(entity,key,value)=>c.db.prepare('INSERT INTO app_records VALUES(?,?,?,?,?)').bind(entity,key,JSON.stringify(value),'fixture','test');
+  for(const [login,action,review] of [['viewer','Xem',false],['planner','Xác nhận',true],['reopen','Hủy xác nhận',false]]){
+   await c.db.batch([
+    put('users',login,{login,role:'USER',active:true}),
+    put('permissions',login,{login,active:true,permissionMode:'CUSTOM',permissions:'Kế hoạch sản xuất / Production_plan / '+action}),
+    c.db.prepare('INSERT INTO auth_accounts VALUES(?,?,?,?,1,?)').bind(login,pw.hash,pw.salt,pw.iterations,'test')
+   ]);
+   const origin='https://test.invalid',env={DB:c.db,FILES:c.bucket};
+   const auth=await siteApi(new Request(origin+'/api/auth/login',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify({login,password:secret})}),env);
+   const cookie=auth.headers.get('set-cookie').split(';')[0];
+   const get=path=>siteApi(new Request(origin+path,{headers:{cookie,origin}}),env);
+   const before=await records(c.db);
+   const summary=await get('/api/production-plan?week=2026-12-28&capacityOnly=1');
+   assert.equal(summary.status,200);
+   assert.equal((await summary.json()).reviewCapacity,review);
+   assert.equal((await get('/api/capacity?requests=1')).status,review?200:403);
+   assert.deepEqual(await records(c.db),before);
+  }
+ }finally{await c.close();}
+});
