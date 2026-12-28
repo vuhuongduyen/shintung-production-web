@@ -71,6 +71,9 @@ test('plan summary review flag matches actual Capacity authorization without cha
   await migrate(c.db);
   const secret=crypto.randomUUID(),pw=await passwordRecord(secret);
   const put=(entity,key,value)=>c.db.prepare('INSERT INTO app_records VALUES(?,?,?,?,?)').bind(entity,key,JSON.stringify(value),'fixture','test');
+  for (const week of ['2026-12-28','2027-01-04']){
+   await put('capacity',week,{schemaVersion:1,week,rows:['A','B'].map(line=>({week,line,status:'Nháp',request:{at:week,status:line==='A'?'pending':'approved',by:'private-requester'}}))}).run();
+  }
   for(const [login,action,review] of [['viewer','Xem',false],['planner','Xác nhận',true],['reopen','Hủy xác nhận',false]]){
    await c.db.batch([
     put('users',login,{login,role:'USER',active:true}),
@@ -84,8 +87,15 @@ test('plan summary review flag matches actual Capacity authorization without cha
    const before=await records(c.db);
    const summary=await get('/api/production-plan?week=2026-12-28&capacityOnly=1');
    assert.equal(summary.status,200);
-   assert.equal((await summary.json()).reviewCapacity,review);
-   assert.equal((await get('/api/capacity?requests=1')).status,review?200:403);
+   const data=await summary.json();
+   assert.equal(data.reviewCapacity,review);
+   assert.equal(data.pendingReviewCount,review?2:undefined);
+   assert.doesNotMatch(JSON.stringify(data),/private-requester/);
+   for(const suffix of ['','&intent=open','&intent=decision']){
+    const response=await get('/api/capacity?requests=1'+suffix);
+    assert.equal(response.status,review?200:403);
+    if(review)assert.equal((await response.json()).requests.length,data.pendingReviewCount);
+   }
    assert.deepEqual(await records(c.db),before);
   }
  }finally{await c.close();}

@@ -204,6 +204,7 @@ export function ProductionPlan({ language = 'vi', initialWeek = '', tracking = f
     const [showCapacity, setShowCapacity] = useState(true);
     const [rulesOpen,setRulesOpen]=useState(false);
     const [backlogLine,setBacklogLine]=useState<string|null>(null);
+    const [pendingReviewCount,setPendingReviewCount]=useState(0);
     const [capacityRequests,setCapacityRequests]=useState<any[]>([]),[canReviewCapacity,setCanReviewCapacity]=useState(false),[capacityConfirmOpen,setCapacityConfirmOpen]=useState(false);
     const capacityRequestGeneration = useRef(0);
     const capacityRequestsActive = useRef(false);
@@ -215,20 +216,20 @@ export function ProductionPlan({ language = 'vi', initialWeek = '', tracking = f
         capacityRequestGeneration.current++;
         for(const controller of capacityRequestControllers.current) controller.abort();
         capacityRequestControllers.current.clear();
-        setCanReviewCapacity(false); setCapacityRequests([]); setCapacityConfirmOpen(false);
+        setCanReviewCapacity(false); setPendingReviewCount(0); setCapacityRequests([]); setCapacityConfirmOpen(false);
     }
-    async function refreshCapacityRequests(explicitAttempt = false): Promise<boolean> {
+    async function refreshCapacityRequests(intent: 'open' | 'decision'): Promise<boolean> {
         if (readOnlyLine || !capacityRequestsActive.current || reviewDenied.current || session !== clientSessionGeneration()) return false;
-        // Polling must not supersede the review the user is waiting to open.
-        if (!explicitAttempt && capacityRequestControllers.current.size) return false;
+        if (capacityRequestControllers.current.size) return false;
+        const explicitAttempt=intent==='open';
         const ticket = ++capacityRequestGeneration.current;
         const feedbackBefore = actionFeedbackVersion();
-        const controller = explicitAttempt ? new AbortController() : null;
-        if (controller) capacityRequestControllers.current.add(controller);
+        const controller = new AbortController();
+        capacityRequestControllers.current.add(controller);
         const current = () => capacityRequestsActive.current && ticket === capacityRequestGeneration.current && session === clientSessionGeneration();
         try {
             // Explicit review must revalidate, rather than opening a cached request list.
-            const response = await fetch('/api/capacity?requests=1', {cache: explicitAttempt ? 'reload' : 'no-store', ...(controller ? {signal: controller.signal} : {})});
+            const response = await fetch(`/api/capacity?requests=1&intent=${intent}`, {cache:'reload',signal:controller.signal});
             if (!current()) return false;
             if (!response.ok) {
                 if (response.status === 401 || response.status === 403) {
@@ -240,16 +241,16 @@ export function ProductionPlan({ language = 'vi', initialWeek = '', tracking = f
             const data = await response.json();
             if (!current()) return false;
             if (!Array.isArray(data.requests)) throw new Error('Invalid capacity request list');
-            setCapacityRequests(data.requests); setCanReviewCapacity(true);
+            setCapacityRequests(data.requests); setPendingReviewCount(data.requests.length); setCanReviewCapacity(true);
             return true;
         } catch (error) {
-            // Background polling and obsolete sessions must not interrupt the user.
+            // An obsolete session must not interrupt the user.
             if (explicitAttempt && current() && !isCancelledAction(error) && actionFeedbackVersion() === feedbackBefore) {
                 notifyActionFailure(language === 'en' ? 'Unable to load Capacity requests. Check your connection and try again.' : t('Không tải được yêu cầu Capacity. Kiểm tra kết nối và thử lại.', '無法載入產能申請，請檢查連線後重試。'));
             }
             return false;
         } finally {
-            if (controller) capacityRequestControllers.current.delete(controller);
+            capacityRequestControllers.current.delete(controller);
         }
     }
     const generation = useRef(0);
@@ -313,7 +314,8 @@ export function ProductionPlan({ language = 'vi', initialWeek = '', tracking = f
                 }
                 if (reviewDenied.current) return;
                 capacityRequestsActive.current=true;
-                void refreshCapacityRequests();
+                setCanReviewCapacity(true);
+                setPendingReviewCount(Number.isSafeInteger(fresh.pendingReviewCount) && fresh.pendingReviewCount>0 ? fresh.pendingReviewCount : 0);
             } catch { /* Keep the last successful summary during a temporary network outage. */ }
         };
         void refresh();
@@ -528,7 +530,7 @@ toolbar.note(<strong>{displayDate(week)} – {displayDate(weekEnd(week))}</stron
 !tracking&&toolbar.note(<ProductionPlanNotices notices={planNotices} language={language} contextKey={week} active={workspaceActive}/>),
 toolbar.action({"disabled": busy || !week,"onClick": () => void reloadPlan()},<>{t('Tải lại dữ liệu', '重新載入')}</>, true, "action"),
 !tracking && toolbar.action({"aria-expanded": showCapacity,"onClick": ()=>setShowCapacity(!showCapacity)},<>{t('Xem Capacity theo Line', '查看產線產能')}</>, true, "action"),
-!readOnlyLine&&!tracking&&canReviewCapacity&&toolbar.action({onClick:async()=>{if(await refreshCapacityRequests(true))setCapacityConfirmOpen(true);}},<>Confirm {capacityRequests.length>0&&<b className="pp-confirm-count">{capacityRequests.length}</b>}</>,true,'action')], ...(!tracking ? [(toolbarSearchOpen && toolbarSearchField==='query' && toolbar.field('NỘI DUNG TRA',[toolbar.input({"aria-label": "Search plan","placeholder": t('Tìm SKU, tên, quy cách', '搜尋 SKU、名稱、規格'),"value": query,"onChange": e => { setQuery(e.target.value); setPage(1); setSelected([]); }})])),
+!readOnlyLine&&!tracking&&canReviewCapacity&&toolbar.action({onClick:async()=>{if(await refreshCapacityRequests('open'))setCapacityConfirmOpen(true);}},<>Confirm {pendingReviewCount>0&&<b className="pp-confirm-count">{pendingReviewCount}</b>}</>,true,'action')], ...(!tracking ? [(toolbarSearchOpen && toolbarSearchField==='query' && toolbar.field('NỘI DUNG TRA',[toolbar.input({"aria-label": "Search plan","placeholder": t('Tìm SKU, tên, quy cách', '搜尋 SKU、名稱、規格'),"value": query,"onChange": e => { setQuery(e.target.value); setPage(1); setSelected([]); }})])),
 (toolbarSearchOpen && toolbarSearchField==='line' && toolbar.field('NỘI DUNG TRA',[toolbar.select({"aria-label": "Filter line","value": line,"onChange": e => { setLine(e.target.value); setSelected([]); setPage(1); }},<><option value="">{t('Tất cả Line', '所有產線')}</option>{['A', 'B', 'C'].map(l => <option key={l}>{l}</option>)}</>)])),
 (toolbarSearchOpen && toolbarSearchField==='type' && toolbar.field('NỘI DUNG TRA',[toolbar.select({"aria-label": "Filter type","value": type,"onChange": e => { setType(e.target.value); setSelected([]); setPage(1); }},<><option value="">{t('Tuần chính + Gối đầu', '主週＋銜接')}</option>{['TUẦN CHÍNH', 'GỐI ĐẦU'].map(v => <option key={v} value={v}>{msg(v)}</option>)}</>)])),
 (toolbarSearchOpen && toolbarSearchField==='status' && toolbar.field('NỘI DUNG TRA',[toolbar.select({"aria-label": "Filter status","value": status,"onChange": e => { setStatus(e.target.value); setSelected([]); setPage(1); }},<><option value="active">{language === 'en' ? 'Not transferred to In Transit' : t('Chưa chuyển In Transit', '未轉入在途')}</option><option value="all">{t('Tất cả trạng thái', '所有狀態')}</option>{['DỰ KIẾN', 'ĐÃ CHỐT', 'ĐÃ CHUYỂN', 'TẠM HOÃN', 'HỦY'].map(v => <option key={v} value={v}>{msg(v)}</option>)}</>)])),
@@ -543,7 +545,7 @@ toolbar.action({"disabled": locked || dirty || !picked.length || picked.some(r =
   {!readOnlyLine&&dailyWarning&&<PlanDailyLoadWarning value={dailyWarning} language={language} onDecision={decideDaily}/>}
   {!readOnlyLine&&backlogLine&&<PlanTransitBacklogDetail rows={(state.capacity.find(c=>c.line===backlogLine)?.backlogRows||[]) as TransitBacklogRow[]} language={language} line={backlogLine} onClose={()=>setBacklogLine(null)}/>}
   {!readOnlyLine&&capacityDayLine&&<CapacityDayDetail week={week} line={capacityDayLine} language={language} onClose={()=>setCapacityDayLine(null)}/>}
-  {!readOnlyLine&&capacityConfirmOpen&&<CapacityConfirmPanel requests={capacityRequests} language={language} onClose={()=>setCapacityConfirmOpen(false)} onComplete={async()=>{await refreshCapacityRequests();window.dispatchEvent(new Event('onspa-capacity-changed'));setNotice(t('Đã ghi nhận quyết định Capacity.','已記錄產能審核結果。'));}}/>}
+  {!readOnlyLine&&capacityConfirmOpen&&<CapacityConfirmPanel requests={capacityRequests} language={language} onClose={()=>setCapacityConfirmOpen(false)} onComplete={async()=>{if(!await refreshCapacityRequests('decision')){setCapacityConfirmOpen(false);setCapacityRequests([]);}window.dispatchEvent(new Event('onspa-capacity-changed'));setNotice(t('Đã ghi nhận quyết định Capacity.','已記錄產能審核結果。'));}}/>}
   {error && <PlanningFeedback kind="error" message={showError} onClose={()=>setError('')} />}{notice && <PlanningFeedback kind="success" message={notice} onClose={()=>setNotice('')} />}{tracking&&state.warnings.map(w=><div className="pp-alert error" key={w}>{msg(w)}</div>)}
   {!weekReady ? null : !week ? <div className="data-card pp-empty">{t('Chưa có tuần Engine đã cập nhật.', '尚無已更新的 Engine 週次。')}</div> : tracking ? <section className="data-card"><div className="pp-alert">{t('Đã nhận dữ liệu kế hoạch. Chức năng mở LSX và tính số lượng đang đi của phần 04 chưa có trong 3 file cung cấp.', '已接收計畫資料。提供的三個檔案不含 04 開立工單及在途數量計算功能。')}</div><div className="pp-table"><table data-no-pagination="true"><thead><tr>{['Plan ID', t('Nhóm SP', '產品組'), 'SKU', t('Tên sản phẩm', '產品名稱'), 'Line', t('SL kế hoạch', '計畫數量'), t('Bắt đầu', '開始'), t('Ngày hoàn thành', '完成日期'), t('Trạng thái LSX', '工單狀態'), t('Chi tiết', '詳細')].map(h => <th key={h}>{h}</th>)}</tr></thead><tbody>{state.transit.map((r, i) => <tr key={r.planRowId || r.id || i}><DataCell kind="code">{r.planId}</DataCell><DataCell kind="code">{r.group || '—'}</DataCell><DataCell kind="code">{r.sku}</DataCell><DataCell>{r.name}</DataCell><DataCell kind="code">{r.line}</DataCell><DataCell kind="number">{r.plan}</DataCell><DataCell kind="date">{displayDate(r.start)}</DataCell><DataCell kind="date">{displayDate(r.end)}</DataCell><DataCell>{t('Chưa mở LSX', '尚未開立工單')}: {r.status}</DataCell><DataCell><FeedbackActionButton onClick={() => setDetail(r)}>{t('Xem chi tiết', '查看詳細')}</FeedbackActionButton></DataCell></tr>)}{!state.transit.length && <tr data-no-data="true"><DataCell colSpan={10}>{t('Chưa có dữ liệu In Transit cho tuần đã chọn', '所選週次尚無在途資料')}</DataCell></tr>}</tbody></table></div></section> : <>
   {showCapacity && readOnlyLine && <section className="data-card" role="note">{language === 'en' ? 'Capacity and backlog summaries are not included in this Line’s read-only plan data.' : t('Dữ liệu chỉ xem của Line chưa bao gồm tổng hợp Capacity và tồn In Transit.', '此產線唯讀計畫資料未包含產能及在途彙總。')}</section>}
