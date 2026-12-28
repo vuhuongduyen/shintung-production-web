@@ -208,8 +208,17 @@ export function ProductionPlan({ language = 'vi', initialWeek = '', tracking = f
     const capacityRequestGeneration = useRef(0);
     const capacityRequestsActive = useRef(false);
     const capacityRequestControllers = useRef(new Set<AbortController>());
+    // A rejected review must not be retried by a timer or a stale permission response.
+    const reviewDenied = useRef(false);
+    function clearReview(){
+        capacityRequestsActive.current=false;
+        capacityRequestGeneration.current++;
+        for(const controller of capacityRequestControllers.current) controller.abort();
+        capacityRequestControllers.current.clear();
+        setCanReviewCapacity(false); setCapacityRequests([]); setCapacityConfirmOpen(false);
+    }
     async function refreshCapacityRequests(explicitAttempt = false): Promise<boolean> {
-        if (readOnlyLine) return false;
+        if (readOnlyLine || !capacityRequestsActive.current || reviewDenied.current || session !== clientSessionGeneration()) return false;
         // Polling must not supersede the review the user is waiting to open.
         if (!explicitAttempt && capacityRequestControllers.current.size) return false;
         const ticket = ++capacityRequestGeneration.current;
@@ -223,7 +232,7 @@ export function ProductionPlan({ language = 'vi', initialWeek = '', tracking = f
             if (!current()) return false;
             if (!response.ok) {
                 if (response.status === 401 || response.status === 403) {
-                    setCanReviewCapacity(false); setCapacityRequests([]); setCapacityConfirmOpen(false);
+                    reviewDenied.current=true; clearReview();
                 }
                 if (explicitAttempt && actionFeedbackVersion() === feedbackBefore) notifyActionFailure(mutationFailureMessage(response.status));
                 return false;
@@ -243,22 +252,6 @@ export function ProductionPlan({ language = 'vi', initialWeek = '', tracking = f
             if (controller) capacityRequestControllers.current.delete(controller);
         }
     }
-    useEffect(() => {
-        if (readOnlyLine || tracking || !workspaceActive) return;
-        capacityRequestsActive.current = true;
-        const refresh = () => { void refreshCapacityRequests(); };
-        refresh();
-        const timer = window.setInterval(refresh, 15000);
-        const channel = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('onspa-capacity') : null;
-        if (channel) channel.onmessage = refresh;
-        window.addEventListener('focus', refresh);
-        return () => {
-            capacityRequestsActive.current = false; capacityRequestGeneration.current++;
-            for (const controller of capacityRequestControllers.current) controller.abort();
-            capacityRequestControllers.current.clear();
-            clearInterval(timer); channel?.close(); window.removeEventListener('focus', refresh);
-        };
-    }, [readOnlyLine, tracking, workspaceActive]);
     const generation = useRef(0);
     async function load(w = week, refresh = false, keepVisible = false) {
         const ticket = ++generation.current;
@@ -298,14 +291,30 @@ export function ProductionPlan({ language = 'vi', initialWeek = '', tracking = f
     }, [week, dataRevision, workspaceActive, readOnlyLine]);
     useEffect(() => {
         if (readOnlyLine || !week || !workspaceActive) return;
-        let active = true;
+        let active = true, latest = 0;
+        // One polling loop. The existing plan summary carries the server's review decision.
         const refresh = async () => {
+            if(session !== clientSessionGeneration())return;
+            const ticket=++latest;
             try {
                 const response = await fetch(`/api/production-plan?week=${week}&capacityOnly=1`, {cache:'no-store'});
-                if (!response.ok) return;
+                if (!active || ticket!==latest || session!==clientSessionGeneration()) return;
+                if (!response.ok) {
+                    if(response.status===401 || response.status===403)clearReview();
+                    return;
+                }
                 const fresh = await response.json();
-                if (active) setState(current => ({...current, capacity:fresh.capacity}));
-            } catch { /* Existing data stays visible during a temporary network outage. */ }
+                if (!active || ticket!==latest || session!==clientSessionGeneration()) return;
+                setState(current => ({...current, capacity:fresh.capacity}));
+                if (tracking || fresh.reviewCapacity!==true) {
+                    if (fresh.reviewCapacity===false) reviewDenied.current=false;
+                    if (capacityRequestsActive.current) clearReview();
+                    return;
+                }
+                if (reviewDenied.current) return;
+                capacityRequestsActive.current=true;
+                void refreshCapacityRequests();
+            } catch { /* Keep the last successful summary during a temporary network outage. */ }
         };
         void refresh();
         const timer = window.setInterval(refresh, 15000);
@@ -313,8 +322,11 @@ export function ProductionPlan({ language = 'vi', initialWeek = '', tracking = f
         if(channel)channel.onmessage=()=>void refresh();
         window.addEventListener('onspa-capacity-changed', refresh);
         window.addEventListener('focus', refresh);
-        return () => { active=false; channel?.close(); clearInterval(timer); window.removeEventListener('onspa-capacity-changed',refresh); window.removeEventListener('focus',refresh); };
-    }, [readOnlyLine,week,workspaceActive]);
+        return () => {
+            active=false; clearReview(); channel?.close(); clearInterval(timer);
+            window.removeEventListener('onspa-capacity-changed',refresh); window.removeEventListener('focus',refresh);
+        };
+    }, [readOnlyLine,week,tracking,workspaceActive]);
     const dirty = Object.keys(edits).length > 0;
     useEffect(() => {
         const warn = (event: BeforeUnloadEvent) => { if (Object.keys(pendingRef.current).length) { event.preventDefault(); event.returnValue = ''; } };

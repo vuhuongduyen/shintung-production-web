@@ -19,17 +19,17 @@ globalThis.BroadcastChannel=class {close(){}};
 const el=React.createElement, notices=[];
 const receive=event=>notices.push(event.detail.message);
 window.addEventListener('onspa-action-feedback',receive);
-let requestResponse,reads,mutations,unknown;
+let requestResponse,reads,mutations,unknown,reviewCapacity;
 const initialRequest={week:'2026-10-12',line:'A',version:1,request:{kind:'new',by:'Synthetic requester',at:'2026-10-17T00:00:00Z'}};
 beforeEach(()=>{
- sync.clearClientReads('session');notices.length=0;reads=[];mutations=[];unknown=[];
+ reviewCapacity=true;sync.clearClientReads('session');notices.length=0;reads=[];mutations=[];unknown=[];
  requestResponse=()=>Response.json({requests:[initialRequest]});
  globalThis.fetch=async(input,init={})=>{
   const method=init.method||'GET';if(method!=='GET')mutations.push(method+' '+input);
   assert.equal(method,'GET','These tests must never issue a write');
   const url=new URL(String(input),'https://synthetic.test');
   if(url.pathname==='/api/capacity'&&url.searchParams.has('requests')){reads.push({url:url.pathname+url.search,cache:init.cache});return requestResponse();}
-  if(url.pathname==='/api/production-plan')return Response.json({revision:1,rows:[],sources:[],capacity:[],transit:[],audit:[],warnings:[],canReopen:false});
+  if(url.pathname==='/api/production-plan')return Response.json({reviewCapacity,revision:1,rows:[],sources:[],capacity:[],transit:[],audit:[],warnings:[],canReopen:false});
   unknown.push(url.pathname+url.search);throw Error('Unexpected synthetic GET');
  };
 });
@@ -92,4 +92,29 @@ test('background refresh failure preserves the last count without showing a warn
   await act(async()=>window.dispatchEvent(new window.Event('focus')));
   assert.equal(reads.length,2);assert.match(confirm().textContent,/1/);assert.equal(notices.length,0);assert.equal(panel(),null);
  }finally{await view.close();}
+});
+
+test('only reviewers poll; a refused review stays stopped on timer and focus until permission changes',async()=>{
+ const original=window.setInterval,timers=[];
+ window.setInterval=(cb,ms)=>{if(ms===15000)timers.push(cb);return 17;};
+ reviewCapacity=false;
+ const view=await mount();
+ const trigger=async(focus=false)=>{
+  sync.clearClientReads('mutation');
+  await act(async()=>{if(focus)window.dispatchEvent(new Event('focus'));else timers.forEach(cb=>cb());});
+ };
+ try{
+  assert.equal(timers.length,1);
+  for(let i=0;i<4;i++)await trigger(i===2);
+  assert.equal(reads.length,0);assert.equal(confirm(),undefined);
+  reviewCapacity=true;await trigger();
+  assert.equal(reads.length,1);assert.ok(confirm());
+  requestResponse=()=>Response.json({error:'denied'},{status:403});
+  await trigger();assert.equal(reads.length,2);assert.equal(confirm(),undefined);
+  for(let i=0;i<4;i++)await trigger(i===2);
+  assert.equal(reads.length,2);assert.equal(notices.length,0);
+  reviewCapacity=false;await trigger();
+  reviewCapacity=true;requestResponse=()=>Response.json({requests:[initialRequest]});await trigger();
+  assert.ok(confirm());assert.equal(reads.length,3);
+ }finally{window.setInterval=original;await view.close();}
 });
