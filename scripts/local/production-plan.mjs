@@ -43,6 +43,9 @@ export async function getPlanCapacityDetail(db, week, line) {
  absences:entries.filter(r=>(r.date||r.from)<=d.date&&(r.to||r.date||r.from)>=d.date).map(r=>({names:(r.employees||[]).map(id=>names.get(id)||id),people:r.people||r.employees?.length||0,kind:r.kind,period:r.mode==='full'?'full':r.start&&r.end?r.start+'–'+r.end:r.hours?String(r.hours)+' h':r.mode,linkedOt:linkedOtLeaveDates(r,input.dailySchedule).includes(d.date)}))}))};
 }
 export async function getPlanCapacity(db, week) {
+    return (await getPlanCapacitySummary(db, week, false)).capacity;
+}
+export async function getPlanCapacitySummary(db, week, reviewCapacity) {
     if(!week || monday(week)!==week) fail('invalidWeek');
     const record=await db.prepare("SELECT payload FROM app_records WHERE entity='capacity' AND record_key=?").bind(week).first();
     const envelope=record?JSON.parse(record.payload):null;
@@ -52,13 +55,20 @@ export async function getPlanCapacity(db, week) {
     const otherPlans=unpack(planRecords.filter(r=>r.key!==week)).filter(r=>dateISO(r.start)&&dateISO(r.end)&&r.start<=weekEnd(week)&&!['ĐÃ CHUYỂN','HỦY','TẠM HOÃN'].includes(r.status)&&!planCoveredByTransit(r,backlog)).map(r=>{const labor=standards.get(text(r.sku).toUpperCase());return {...r,laborHour:r.status!=='ĐÃ CHỐT'&&labor!==undefined?labor:r.laborHour};});
     const capacityRows=envelope?.schemaVersion===1&&Array.isArray(envelope.rows)?envelope.rows:[];
     const allLines=[...new Set(['A','B',...capacityRows.map(r=>r.line),...backlog.rows.map(r=>r.line)])];
-    return allLines.map(line=>{const row=capacityRows.find(r=>r.line===line)||{line,week,status:'Chưa xác nhận Capacity'};
+    const capacity=allLines.map(line=>{const row=capacityRows.find(r=>r.line===line)||{line,week,status:'Chưa xác nhận Capacity'};
         const adjusting=['adjust-pending','adjust-approved','adjusting'].includes(row.reviewStatus)||
             row.reviewStatus!=='approved'&&row.version>1&&row.history?.some(event=>event.action==='requestChange'&&event.decision!=='reject');
         const accepted=acceptedCapacity(row);
         const status=accepted.retainedApproval?'Đã xác nhận':!row.reviewStatus||row.reviewStatus==='approved'?row.status:adjusting?'Chờ điều chỉnh':row.reviewStatus==='await-sync'?'Chờ đồng bộ':row.reviewStatus==='pending'?'Chờ KHSX đồng ý':'Chưa xác nhận Capacity';
         return {...backlogLineSummary(backlog,row.line),dailyBudgets:calendars.filter(c=>c.line===row.line).flatMap(capacityDailyBudgets),otherPlans:otherPlans.filter(r=>r.line===row.line),week:row.week,line:row.line,status,reviewStatus:row.reviewStatus||'legacy',canViewDaily:row.status==='Đã xác nhận'&&row.reviewStatus==='approved'&&!!row.syncedAt&&!!row.khsxAcceptedAt,retainedApproval:!!accepted.retainedApproval,version:accepted.version,updateNumber:row.updateNumber,availableHours:accepted.availableHours,confirmedAt:row.confirmedAt,khsxAcceptedAt:row.khsxAcceptedAt,lastConfirmed:row.lastConfirmed?{availableHours:row.lastConfirmed.availableHours,version:row.lastConfirmed.version}:undefined};
     });
+    if (reviewCapacity !== true) return {capacity,reviewCapacity:false};
+    // Count pending requests across all weeks using the same rows already read for budgets.
+    const pendingReviewCount=calendarRecords.reduce((count,{payload})=>{
+        if(payload?.schemaVersion!==1 || !Array.isArray(payload.rows))return count;
+        return count+payload.rows.filter(row=>row?.request?.status==='pending').length;
+    },0);
+    return {capacity,reviewCapacity:true,pendingReviewCount};
 }
 export async function getPlan(db, week, canReopen = false, catalog = null) {
     if (!week || monday(week) !== week)
