@@ -1,3 +1,4 @@
+import {ReleaseNotice} from '../components/release-notice';
 import {ActionFeedbackHost} from '../components/action-feedback';
 import type { Metadata } from "next";
 import {LOCAL_TEST} from '../lib/runtime';
@@ -30,6 +31,7 @@ export default function RootLayout({
         {LOCAL_TEST && <div style={{position:"fixed",bottom:8,right:8,zIndex:2147483647,background:"#842400",color:"white",padding:"6px 12px",borderRadius:4,fontSize:13,fontFamily:"sans-serif"}}>MÔI TRƯỜNG TEST · Dữ liệu local</div>}
         {children}
         <ActionFeedbackHost />
+        <ReleaseNotice />
       </body>
     </html>
   );

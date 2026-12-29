@@ -30,6 +30,9 @@ function sessionResponse(response:Response,generation:number):Response {
  Object.defineProperty(response,'clone',{value:()=>{assertClientSessionCurrent(generation);return sessionResponse(clone(),generation);}});
  return response;
 }
+let pendingWrites = 0;
+export function hasPendingWrites() { return pendingWrites > 0; }
+
 export async function sessionFetch(input:RequestInfo|URL,init?:RequestInit):Promise<Response>{
  if(typeof window==='undefined')return globalThis.fetch(input,init);
  const generation=sessionGeneration;
@@ -51,6 +54,7 @@ export async function sessionFetch(input:RequestInfo|URL,init?:RequestInit):Prom
  recordClientAttempt({outcome:'attempted',operation:auditContext.operation,...auditContext});
  const headers=new Headers(init?.headers||(input instanceof Request?input.headers:undefined));headers.set('X-ONSPA-Client-Action-ID',requestId);init={...init,headers};
  }
+ if (mutation) pendingWrites++;
  try {
    const response=sessionResponse(await globalThis.fetch(input,init),generation);
    let expectedPlanConfirmation=false;
@@ -62,6 +66,8 @@ export async function sessionFetch(input:RequestInfo|URL,init?:RequestInit):Prom
    if(auditMutation&&generation===sessionGeneration&&!(error instanceof Error&&error.name==='AbortError')&&!init?.signal?.aborted)recordClientAttempt({outcome:'network-unknown',operation:auditContext?.operation||'Gửi yêu cầu ghi dữ liệu',...auditContext});
    if(!inlineCancellation&&userAction&&feedbackScope===actionFeedbackScope()&&generation===sessionGeneration&&!(error instanceof Error&&error.name==='AbortError')&&!init?.signal?.aborted)notifyActionFailure('Không thể kết nối để hoàn tất thao tác. Kiểm tra danh sách đã lưu trước khi thử lại.',undefined,undefined,false,feedbackScope,!auditContext);
    throw error;
+ } finally {
+   if (mutation) pendingWrites--;
  }
 }
 export async function sharedRead(input:string,init?:RequestInit):Promise<Response>{
