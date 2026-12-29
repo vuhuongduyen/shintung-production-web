@@ -1,4 +1,5 @@
 "use client";
+import {watchProductionRefresh} from '../lib/production-background-refresh.mjs';
 import {attendanceSaveMessage} from '../lib/attendance-save-message.mjs';
 import {postProductionCommand} from "../lib/production-command.mjs";
 import {productionDisplayStore} from '../lib/production-display-store.mjs';
@@ -117,7 +118,16 @@ function ProductionManagementLegacy({ mode, sessionLine, preferenceUser, confirm
   useEffect(()=>reader.subscribe(setReadState),[reader]);
   useEffect(()=>productionDisplayStore.subscribe(()=>{if(!reader.getState().value){const value=productionSnapshot(readProfile.current);if(value){snapshotProfiles.current.set(value,readProfile.current);reader.adopt(value);}}}),[reader]);
   useEffect(()=>{void reader.setActive(workspaceActive);return()=>{void reader.setActive(false);};},[reader,workspaceActive]);
-  useEffect(()=>{if(!workspaceActive)return;const timer=window.setInterval(()=>{if(!document.hidden)void reader.poll();},15000);return()=>window.clearInterval(timer);},[reader,workspaceActive]);
+  const timedView=mode==='progress'||mode==='schedule';
+  useEffect(()=>{
+    if(!workspaceActive)return;
+    if(timedView){
+      if(loading||readState.error)return;
+      return watchProductionRefresh(()=>void reader.poll());
+    }
+    const timer=window.setInterval(()=>{if(!document.hidden)void reader.poll();},15000);
+    return()=>window.clearInterval(timer);
+  },[reader,workspaceActive,timedView,timedView&&loading,timedView&&readState.error]);
   const [busy,setBusy]=useState(false), [query,setQuery]=useState(""), [statusFilter,setStatusFilter]=useState("all"), [dueFilter,setDueFilter]=useState("all"), [line,setLine]=useState(viewLine || "all"), [showSearch,setShowSearch]=useState(false);
   const [chosen,setChosen]=useState<Row|null>(null), [action,setAction]=useState(""), [absenceKind,setAbsenceKind]=useState("Nghỉ"), [picked,setPicked]=useState<string[]>([]), [destination,setDestination]=useState(""), [detail,setDetail]=useState<Row|null>(null), [reviewOpen,setReviewOpen]=useState(false), [rejecting,setRejecting]=useState<string|null>(null);
   useLayoutEffect(()=>{
@@ -138,7 +148,7 @@ function ProductionManagementLegacy({ mode, sessionLine, preferenceUser, confirm
   const liveEvents=useMemo(()=>data.events.filter(e=>!e.voided&&!e.historicalImport),[data.events]);
   useEffect(()=>{if(mode!=='work'||dailyMode)return;setStageState(old=>data.rights.stageLive?projectLiveStages(data.orders,data.reports,data.events):projectIncidentStages(old,liveEvents,data.orders));},[mode,dailyMode,liveEvents,data.orders,data.reports,data.rights.stageLive]);
   const attendanceInstance=useRef({});
-  const dataRevision=useDataRefresh(['production_workflow','production_report'],{ignoreSource:dailyOwner.current,poll:false});
+  const dataRevision=useDataRefresh(['production_workflow','production_report'],{ignoreSource:dailyOwner.current,poll:false,browserRefresh:!timedView});
   const load=useCallback((_silent=false,force=false)=>reader.refresh(force),[reader]);
   const acceptStageSave=useCallback((result?:Row)=>{
     if(result?.events?.length)reader.applyMutation((value:WorkflowData)=>mergeSaved(value,result));

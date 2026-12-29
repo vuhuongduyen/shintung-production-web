@@ -158,7 +158,7 @@ function subscribeBrowserRefresh(notify:()=>void,poll:boolean,active:()=>boolean
   }
   return ()=>{unsubscribe();if(--refreshSubscribers===0){stopBrowserRefresh?.();stopBrowserRefresh=undefined;}};
 }
-export function useDataRefresh(entities: string[], {poll = true, ignoreSource}: {poll?: boolean;ignoreSource?:object} = {}): number {
+export function useDataRefresh(entities: string[], {poll = true, ignoreSource, browserRefresh = true}: {poll?: boolean;ignoreSource?:object;browserRefresh?:boolean} = {}): number {
   const [revision, setRevision] = useState(0);
   const active=useContext(WorkspaceActivityContext);
   const activeRef=useRef(active), dirty=useRef(false);activeRef.current=active;
@@ -173,9 +173,11 @@ export function useDataRefresh(entities: string[], {poll = true, ignoreSource}: 
       if (changed?.some(entity => watched.split('|').includes(entity))) refresh();
     };
     window.addEventListener(eventName, onChange);
-    const unsubscribe=subscribeBrowserRefresh(refresh,poll,()=>activeRef.current);
-    return () => {window.removeEventListener(eventName,onChange);unsubscribe();};
-  }, [watched, poll, ignoreSource]);
+    // Views with a completion-based timer handle focus themselves. Mutations
+    // and cross-tab changes always use the immediate path above.
+    const unsubscribe=browserRefresh ? subscribeBrowserRefresh(refresh,poll,()=>activeRef.current) : undefined;
+    return () => {window.removeEventListener(eventName,onChange);unsubscribe?.();};
+  }, [watched, poll, ignoreSource, browserRefresh]);
   return revision;
 }
 
