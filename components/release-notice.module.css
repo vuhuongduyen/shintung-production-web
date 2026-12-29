@@ -1,0 +1,21 @@
+.notice {
+  position: fixed;
+  right: 12px;
+  bottom: 12px;
+  z-index: 18;
+  box-sizing: border-box;
+  max-width: min(370px, calc(100vw - 24px));
+  padding: 8px 12px;
+  border: 1px solid #94b998;
+  border-radius: 6px;
+  background: #fffdf4;
+  color: #154827;
+  box-shadow: 0 2px 10px #123b2426;
+  line-height: 1.35;
+  text-align: right;
+}
+.notice div { text-align: left; margin-bottom: 6px; }
+.notice button { padding: 4px 10px; color: inherit; background: white; border: 1px solid #337548; border-radius: 4px; cursor: pointer; }
+.notice button + button { margin-left: 6px; }
+.notice button:last-child { background: #17592e; color: white; }
+@media print { .notice { display: none; } }

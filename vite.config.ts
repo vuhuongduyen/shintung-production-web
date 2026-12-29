@@ -49,7 +49,9 @@ export default defineConfig(async ({command}) => {
   // Wrangler snapshots its log path while the Cloudflare plugin is imported.
   const { cloudflare } = await import("@cloudflare/vite-plugin");
 
+  const release = command === 'build' ? crypto.randomUUID() : '';
   return {
+    define: { __ONSPA_RELEASE__: JSON.stringify(release) },
     server: {
       fs: { deny: ["**/.env*", "**/.git/**", "**/.local-data/**", "**/backups/**", "**/handoff/**", "**/.sites-runtime/**", "**/*.pdf"] },
       host: "127.0.0.1",
@@ -61,6 +63,15 @@ export default defineConfig(async ({command}) => {
     },
     plugins: [
       sourceSyncSnapshot(),
+      {
+        name: 'onspa-release-marker',
+        apply: 'build',
+        generateBundle() {
+          if (this.environment.name === 'client') {
+            this.emitFile({ type: 'asset', fileName: 'onspa-release.json', source: JSON.stringify({ release }) });
+          }
+        },
+      },
       ...(command === 'serve' ? [localTestPlugin()] : []),
       vinext(),
       sites(),
