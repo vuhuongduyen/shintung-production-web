@@ -211,7 +211,9 @@ async function handleSiteApi(request,env,timing){
   if(examples&&!exampleRoute)return json({error:'Chế độ mẫu chỉ áp dụng cho báo công, lịch thực tế và nhật ký.'},400);
   if((examples||path==='/api/production-examples')&&(!actor.isAdmin||actor.line))return json({error:'Chỉ admin không giới hạn Line được dùng LSX mẫu.'},403);
   if(examples||path==='/api/production-examples')return json({error:'Đã ngừng dữ liệu mẫu trong Quản lý sản xuất. Hãy tải lại để xem dữ liệu thực tế.'},410);
-  const productionDb=examples?exampleDatabase(env.DB):request.method==='GET'&&['/api/production-workflow','/api/production-order-pages'].includes(path)?productionReadBatch(env.DB):env.DB;
+  const productionDb=examples?exampleDatabase(env.DB):request.method==='GET'&&['/api/production-workflow','/api/production-order-pages'].includes(path)?productionReadBatch(env.DB,{
+    inlinePage:path==='/api/production-order-pages'||['schedule','progress'].includes(url.searchParams.get('view'))
+  }):env.DB;
   let catalogPromise;
   const loadCatalog=()=>examples?Promise.resolve([]):catalogPromise||=readRecordPages(env.DB,{where:"entity='sku'"}).then(result=>Promise.all(result.map(async r=>({key:r.record_key,payload:JSON.parse(r.payload),updatedBy:r.updated_by,updatedAt:r.updated_at,revision:await recordRevision(r.payload)}))).then(siteCatalog));
   if(path==='/api/sku-capabilities')return json({canConfirm:await skuCapability(env.DB,actor)});
