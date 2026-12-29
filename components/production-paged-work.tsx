@@ -1,4 +1,5 @@
 'use client';
+import {watchProductionRefresh} from '../lib/production-background-refresh.mjs';
 import {productionDisplayStore} from '../lib/production-display-store.mjs';
 import {useProductionViewFields} from '../lib/production-view-state';
 import {useCallback,useContext,useEffect,useRef,useState,type ReactNode} from 'react';
@@ -18,12 +19,15 @@ export default function ProductionPagedWork({sessionLine,preferenceUser,fallback
  const [editing,setEditing]=useState(false),[detail,setDetail]=useState<Row|null>(null),[notice,setNotice]=useState(''),[holdExpired,setHoldExpired]=useState(false);
  const loadedUrl=useRef('');
  const [displayRevision,setDisplayRevision]=useState(0);useEffect(()=>productionDisplayStore.subscribe(()=>setDisplayRevision(n=>n+1)),[]);
- const generation=useRef(0),owner=useRef({}),seen=useRef(new Set<string>()),revision=useDataRefresh(['production_workflow','production_report'],{ignoreSource:owner.current,poll:false});
+ const generation=useRef(0),owner=useRef({}),seen=useRef(new Set<string>()),revision=useDataRefresh(['production_workflow','production_report'],{ignoreSource:owner.current,poll:false,browserRefresh:false});
  const url=productionOrderPageUrl({page,sort,applied,line:sessionLine||'all'});
  const held=editing||!!detail;
  const lastRead=useRef({url:'',refresh:0,revision:0}),readingActive=useRef(false);
  const identity=JSON.stringify([preferenceUser||'',sessionLine||'all']);
- useEffect(()=>{if(!active||held)return;const timer=window.setInterval(()=>{if(!document.hidden&&!loading&&!error)setRefresh(n=>n+1);},15000);return()=>window.clearInterval(timer);},[active,held,loading,error]);
+ useEffect(()=>{
+  if(!active||held||loading||error||legacy)return;
+  return watchProductionRefresh(()=>setRefresh(n=>n+1));
+ },[active,held,loading,error,legacy,url,identity]);
  useEffect(()=>{if(!active||held){readingActive.current=false;return;}const activated=!readingActive.current;readingActive.current=true;const id=++generation.current;
   const cached=cachedProductionPage(url,identity),retained=cached||retainedProductionPage(url,identity);
   if(retained?.supported===true&&loadedUrl.current!==url){loadedUrl.current=cached?url:'';setSnapshot(retained);setLegacy(false);}
@@ -37,7 +41,7 @@ export default function ProductionPagedWork({sessionLine,preferenceUser,fallback
   return()=>{generation.current++;};
  },[url,active,held,refresh,revision,identity,displayRevision]);
  useEffect(()=>{if(loading||!active||held||!snapshot||loadedUrl.current!==url||snapshot.page*snapshot.pageSize>=snapshot.total)return;
-  const timer=setTimeout(()=>{void readProductionPage(productionOrderPageUrl({page:snapshot.page+1,sort,applied,line:sessionLine||'all'}),identity).catch(()=>{});},250);
+  const timer=setTimeout(()=>{if(document.hidden||window.navigator.onLine===false)return;void readProductionPage(productionOrderPageUrl({page:snapshot.page+1,sort,applied,line:sessionLine||'all'}),identity).catch(()=>{});},250);
   return()=>clearTimeout(timer);
  },[snapshot,url,active,held,sort,applied,sessionLine,identity,loading]);
  useEffect(()=>{setHoldExpired(false);if(!snapshot?.reportingHold?.active)return;const t=setTimeout(()=>{setHoldExpired(true);setRefresh(n=>n+1);},Math.max(0,snapshot.reportingHold.remainingMs));return()=>clearTimeout(t);},[snapshot?.reportingHold]);
