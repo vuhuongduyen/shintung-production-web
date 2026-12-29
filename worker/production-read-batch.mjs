@@ -1,7 +1,7 @@
 // Created after authentication, for one GET only. Independent SELECTs queued
 // in the same turn share a D1 round trip. Never cache a result across requests.
 // Three byte-bounded payload pages per batch keep transport memory bounded.
-export function productionReadBatch(db) {
+export function productionReadBatch(db, {inlinePage=false}={}) {
   if (typeof db.batch !== 'function') return db;
   let queue = [], scheduled = false;
   const flush = async () => {
@@ -30,6 +30,7 @@ export function productionReadBatch(db) {
     const value=target[key]; return typeof value==='function'?value.bind(target):value;
   }});
   return new Proxy(db,{get(target,key){
+    if (key==='inlineProductionPage') return inlinePage;
     if (key==='prepare') return sql=>/^\s*(?:SELECT\b|WITH\s+onspa_production_scope\s*\()/i.test(sql)?wrap(target.prepare(sql)):target.prepare(sql);
     const value=target[key]; return typeof value==='function'?value.bind(target):value;
   }});
