@@ -1,4 +1,5 @@
 'use client';
+import {BrowserBackupPanel} from './browser-backup';
 import {FeedbackActionButton} from './action-feedback';
 import {DataTable} from './onspa-ui/DataTable';
 import {DataCell} from './onspa-ui/DataCell';
@@ -34,6 +35,7 @@ export default function SourceSyncPanel(){
  };
  const download=async(kind:'installer'|'download')=>{const r=await fetch(`/api/source-sync/${kind}`,{cache:'no-store'});if(!r.ok){const data=await r.json();throw Error(data.error);}const url=URL.createObjectURL(await r.blob()),a=document.createElement('a');a.href=url;a.download=kind==='installer'?'ONSPA-dong-bo-Windows.zip':'ONSPA-source.zip';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
  return <section className="source-sync-panel" data-own-language="true">
+  <BrowserBackupPanel/>
   <h3>{t('Đồng bộ source và sao lưu đầy đủ')}</h3><p>{t('Source kiểm tra mỗi 15 phút. Dữ liệu D1 và toàn bộ file R2 sao lưu mỗi ngày khi máy đăng nhập Windows và có mạng; nếu tắt máy, thực hiện khi mở lại. Các bản cũ được giữ riêng, không tự xóa.')}</p><p>{t('Sao lưu đầy đủ gồm KHSX, báo công, kho, nhân sự, tài khoản, phân quyền, nhật ký, file tải lên và mã nguồn. Lưu tại C:\website onspa\backups. Chỉ bản có HOAN-TAT.json mới được tính là hoàn tất.')}</p>
   <p>{t('Folder trên máy')}: <code>C:\website onspa</code> · {t('Source được lưu trong thư mục source; các bản trước nằm trong versions.')}</p>
   <p>{t('Cài một lần, máy tự kiểm tra bản mới mỗi 15 phút khi đăng nhập Windows và có mạng. Đồng bộ một chiều từ web về máy; không thay đổi dữ liệu sản xuất.')}</p>
