@@ -109,6 +109,13 @@ test('menu callbacks, disabled and permission props retain the approved v807 sna
     source=source.replaceAll(added,previous);
    }
   }
+  if(file==='components/labor-hours-master.tsx'){
+   // PR86 adds a read-only source-file view requested by the user. Verify its
+   // exact callback/permission first; every existing action keeps its baseline.
+   const pdfSources='toolbar.action({onClick:()=>setFilesOpen(true)},"File PDF gốc",true,"action"),';
+   assert.equal(source.split(pdfSources).length-1,1,'one explicit PDF source action');
+   source=source.replace(pdfSources,'');
+  }
   assert.deepEqual(actionPropsFingerprint(file,source),expected,file);
  }
 });

@@ -1,12 +1,13 @@
 'use client';
 import {useEffect,useState} from 'react';
+import {FeedbackActionButton} from './action-feedback';
 import {apiFetch} from '../lib/data-sync';
 import {StandardToolbar,toolbar} from './standard-toolbar/StandardToolbar';
 export function LaborPdfButton({id,name}:{id:string;name:string}){
  const [url,setUrl]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  useEffect(()=>()=>{if(url)URL.revokeObjectURL(url);},[url]);
  async function open(){setBusy(true);setError('');try{const r=await apiFetch(`/api/storage-download?id=${encodeURIComponent(id)}`,{cache:'no-store'});if(!r.ok)throw Error('Không mở được PDF gốc. Kiểm tra kết nối/quyền Xem Giờ công rồi thử lại.');const blob=await r.blob();setUrl(URL.createObjectURL(new Blob([blob],{type:'application/pdf'})));}catch(e){setError(e instanceof Error?e.message:'Không mở được PDF. Thử lại.');}finally{setBusy(false);}}
- return <><button type="button" className="outline-button" disabled={busy} onClick={e=>{e.stopPropagation();void open();}}>{busy?'Đang mở…':`Mở PDF: ${name}`}</button>{error&&<p role="alert" className="leadtime-form-alert error">{error}</p>}{url&&<div className="overlay" style={{zIndex:60,display:'grid',placeItems:'center'}} onClick={e=>e.stopPropagation()}><section role="dialog" aria-modal="true" aria-label={name} style={{background:'white',width:'92vw',height:'88vh',padding:12,display:'flex',flexDirection:'column'}}><div><strong>{name}</strong> <button type="button" onClick={()=>setUrl('')}>Đóng PDF</button> <a href={url} download={name}>Tải PDF</a></div><iframe title={name} src={url} style={{flex:1,width:'100%',border:0}}/></section></div>}</>;
+ return <><FeedbackActionButton type="button" className="outline-button" disabled={busy} disabledExplanation="Đang mở PDF gốc. Vui lòng chờ hoàn tất rồi thử lại." onClick={e=>{e.stopPropagation();void open();}}>{busy?'Đang mở…':`Mở PDF: ${name}`}</FeedbackActionButton>{error&&<p role="alert" className="leadtime-form-alert error">{error}</p>}{url&&<div className="overlay" style={{zIndex:60,display:'grid',placeItems:'center'}} onClick={e=>e.stopPropagation()}><section role="dialog" aria-modal="true" aria-label={name} style={{background:'white',width:'92vw',height:'88vh',padding:12,display:'flex',flexDirection:'column'}}><div><strong>{name}</strong> <button type="button" onClick={()=>setUrl('')}>Đóng PDF</button> <a href={url} download={name}>Tải PDF</a></div><iframe title={name} src={url} style={{flex:1,width:'100%',border:0}}/></section></div>}</>;
 }
 type FileRow={file_id:string;original_name:string;record_id:string;uploaded_by:string;uploaded_at:string};
 export default function LaborPdfSources({onClose}:{onClose:()=>void}){
