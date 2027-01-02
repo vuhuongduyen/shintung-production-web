@@ -165,3 +165,40 @@ test('controller schedules catch-up, isolates login and does not queue a second 
  assert.equal(saved.has('admin'),false);
  retry.stop();
 });
+
+async function addWindows(base,days){
+ const other=fixture();
+ const {name}=await other.run(days);
+ const folder=other.base.items.get(name);
+ folder.name=name.slice(4);
+ base.items.set(folder.name,folder);
+ return folder;
+}
+test('verified Windows copy prunes 60 expired copies once without downloading',async()=>{
+ const {base,run,count}=fixture();
+ const latest=await addWindows(base,0),boundary=await addWindows(base,14);
+ for(let i=15;i<75;i++)await addWindows(base,i);
+ base.getDirectoryHandle('_dang-tai-test',{create:true});
+ await assert.rejects(run(),/Windows/);
+ assert.equal(base.items.size,63);
+ await base.removeEntry('_dang-tai-test');
+ assert.deepEqual(await run(),{existing:true,removed:60,skipped:0});
+ assert.deepEqual([...base.items.keys()],[latest.name,boundary.name]);
+ assert.equal((await run()).removed,0);
+ assert.equal(count(),0);
+});
+test('corrupt Windows file of same size and failed fallback cannot trigger cleanup',async()=>{
+ const {base,run}=fixture();
+ const old=await addWindows(base,15),latest=await addWindows(base,0);
+ latest.getDirectoryHandle('source').getFileHandle('ONSPA-source.zip').blob=new Blob(['oops']);
+ await assert.rejects(run(0,{partial:true}));
+ assert.ok(base.items.has(old.name)&&old.items.has('HOAN-TAT.json'));
+});
+test('a verified Windows backup never removes unknown files inside old folders',async()=>{
+ const {base,run}=fixture();
+ const old=await addWindows(base,15);
+ old.getFileHandle('notes.txt',{create:true});
+ await addWindows(base,0);
+ assert.deepEqual(await run(),{existing:true,removed:0,skipped:1});
+ assert.ok(old.items.has('HOAN-TAT.json'));
+});

@@ -34,7 +34,7 @@ export function BrowserBackupPanel(){
   <h3>Sao lưu tự động qua trình duyệt</h3>
   <p>Chọn <code>C:\WEBSITE ONSPA</code> trên máy riêng. Bản đầy đủ nằm trong <code>backups</code>, gồm dữ liệu, tài khoản, mã nguồn và tệp gốc. Không chia sẻ thư mục này.</p>
   <p>Giữ hôm nay và 14 ngày trước. Chỉ dọn bản cũ sau khi xác minh bản mới. Chỉ cần mở web bằng đúng tài khoản quản trị và còn quyền ghi. Khi máy tắt, mở lại web để sao lưu bù.</p>
-  <p>Nếu Windows đã sao lưu hôm nay, web bỏ qua lượt tự động. Chương trình Windows cũ vẫn có thể tạo thêm bản. Sau khi thử thành công, chỉ nên bật một lịch.</p>
+  <p>Nếu Windows đã sao lưu hôm nay, web kiểm tra bản đó và tự dọn bản quá hạn khi kiểm tra đạt, không tải thêm bản trùng. Chương trình Windows cũ vẫn có thể tạo thêm bản. Sau khi thử thành công, chỉ nên bật một lịch.</p>
   <StandardToolbar name="SourceSync" items={[button('Chọn thư mục','choose'),button('Kiểm tra kết nối','check'),button('Sao lưu ngay','manual'),button('Ngắt kết nối','disconnect')]}/>
   <p role="status">{connected?'Đã kết nối · WEBSITE ONSPA/backups':'Chưa xác nhận kết nối'} — {message}</p>
   {state.skipped>0&&<p>Có {state.skipped} thư mục chưa xác minh được. Kiểm tra trước khi khôi phục.</p>}
