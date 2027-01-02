@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, useSyncExternalStore } from 'react';
+import { backupRunning } from '../lib/browser-backup-controller.mjs';
 import { hasPendingWrites } from '../lib/data-sync';
 import { subscribeToolbarLocale, toolbarLocale } from './standard-toolbar/translations';
 import styles from './release-notice.module.css';
@@ -74,7 +75,7 @@ export function ReleaseNotice() {
 
   if (!release) return null;
   function update() {
-    if (hasPendingWrites()) {
+    if (hasPendingWrites() || backupRunning()) {
       window.alert(t.wait);
       setLater('');
       return;

@@ -18,6 +18,8 @@ export async function fullBackupApi(request,env,snapshot){
   const user=await sessionUser(request,env),admin=user&&isAdminRole(user.role),device=admin?null:await sourceDevice(request,env);
   // Existing source-only codes cannot access company data. A new explicit full-backup grant is required.
   if(!admin&&device?.scope!=='full-backup')return json({error:'Cần mã sao lưu đầy đủ còn hiệu lực hoặc tài khoản Admin.'},403);
+  const requestedLogin=request.headers.get('X-ONSPA-Backup-Login');
+  if(requestedLogin!==null&&(!admin||requestedLogin!==encodeURIComponent(user.login)))return json({error:'Phiên quản trị đã thay đổi.'},403);
   const owner=admin?'admin:'+user.login:'device:'+device.id;
   if(request.method==='POST'){
    if(!request.headers.get('content-type')?.startsWith('application/json')||(admin&&request.headers.get('origin')!==url.origin))return json({error:'Yêu cầu không hợp lệ'},403);

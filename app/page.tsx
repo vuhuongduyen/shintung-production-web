@@ -1,4 +1,5 @@
 "use client";
+import {BrowserBackupProvider} from "../components/browser-backup";
 import {LinePlanAccess} from '../components/quick-line-plan';
 import {laborHourNumber,formatLaborHour} from '../lib/labor-hour-display.mjs';
 import {SkuTransfer} from '../components/sku-transfer';
@@ -18307,7 +18308,7 @@ export default function Home() {
   const select=useCallback((id:string)=>{workspaceTouched.current=true;clearActionFeedback();setWorkspaces(current=>({...current,active:id}));},[]);
   const close=useCallback((id:string)=>{workspaceTouched.current=true;clearActionFeedback();setWorkspaces(current=>closeWorkspace(current,id));},[]);
   const tabBar=<WorkspaceTabs tabs={workspaces.tabs.map(tab=>({id:tab.id,title:workspaceTitle(tab.route,identity.language)}))} active={workspaces.active} onSelect={select} onClose={close} language={identity.language}/>;
-  return <WorkspaceLiveContext.Provider value={{activeViewers,notificationGroups,notificationCount,refreshViewers}}>
+  return <BrowserBackupProvider login={identity.authenticated&&identity.session?.kind==="account"&&identity.session.isAdmin?identity.session.login:""}><WorkspaceLiveContext.Provider value={{activeViewers,notificationGroups,notificationCount,refreshViewers}}>
     {authorizationChanged&&<div role="alert" className="production-inline-message error">{identity.language==='zh'?'存取權限已變更。畫面已重新整理，並將依目前權限重新讀取資料。先前權限下未儲存的編輯不會保留。':identity.language==='en'?'Access permissions changed. The view has been reset to reload data under your current permissions. Unsaved edits from the previous permission context were not retained.':'Quyền truy cập đã thay đổi. Màn hình đã được làm mới để tải dữ liệu theo quyền hiện tại. Các thay đổi chưa lưu của phiên quyền trước không được giữ lại.'} <FeedbackActionButton type="button" onClick={()=>setAuthorizationChanged(false)}>{identity.language==='zh'?'關閉':identity.language==='en'?'Close':'Đóng'}</FeedbackActionButton></div>}
     <WorkspaceInteractions/>
     <WorkspacePinnedHeader/>
@@ -18317,7 +18318,7 @@ export default function Home() {
     {workspaces.tabs.map(tab=><div key={tab.id} id={tab.id} hidden={tab.id!==workspaces.active} className="workspace-session" role="tabpanel" aria-labelledby={`${tab.id}-tab`}>
       <WorkspaceActivityContext.Provider value={tab.id===workspaces.active}><MenuHeadingContext.Provider value={true}><WorkspaceSession initialRoute={tab.route} identity={identity} onIdentity={receiveIdentity} onNavigate={navigate} active={tab.id===workspaces.active} scopeId={tab.id} workspaceTabs={tabBar} intent={tab.intent}/></MenuHeadingContext.Provider></WorkspaceActivityContext.Provider>
     </div>)}
-  </WorkspaceLiveContext.Provider>;
+  </WorkspaceLiveContext.Provider></BrowserBackupProvider>;
 }
 function WorkspaceSession({initialRoute,identity,onIdentity,onNavigate,active,scopeId,workspaceTabs,intent}:{initialRoute:WorkspaceRoute;identity:WorkspaceIdentity;onIdentity:(value:WorkspaceIdentity)=>void;onNavigate:(route:WorkspaceRoute)=>void;active:boolean;scopeId:string;workspaceTabs:React.ReactNode;intent?:{sku?:string;approval?:string;sequence:number}|null}) {
   useEffect(()=>{if(active){const frame=requestAnimationFrame(()=>window.dispatchEvent(new Event("resize")));return()=>cancelAnimationFrame(frame);}},[active]);

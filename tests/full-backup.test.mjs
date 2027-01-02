@@ -20,6 +20,9 @@ test('full backup covers every table, exact SQLite values and all R2 objects; so
   await migrate(c.db);const p=await passwordRecord('1234');
   await c.db.batch([c.db.prepare('INSERT INTO app_records VALUES(?,?,?,?,?)').bind('users','admin',JSON.stringify({login:'admin',active:true,role:'SUPER_ADMIN'}),'admin','fixture'),c.db.prepare('INSERT INTO auth_accounts VALUES(?,?,?,?,1,?)').bind('admin',p.hash,p.salt,p.iterations,'fixture'),c.db.prepare('INSERT INTO app_records VALUES(?,?,?,?,?)').bind('production_plan','LSX-1',JSON.stringify({name:'Sản phẩm ONSPA',qty:230}),'admin','fixture'),c.db.prepare('CREATE TABLE exact_values(id INTEGER PRIMARY KEY AUTOINCREMENT, note TEXT, value BLOB, big INTEGER)'),c.db.prepare("INSERT INTO exact_values(note,value,big) VALUES('O''NSPA\nnewline',X'00FF12',9223372036854775807)")]);
   const r=await siteApi(req('/api/auth/login',{login:'admin',password:'1234'}),env);assert.equal(r.status,200);cookie=r.headers.get('set-cookie').split(';')[0];
+  const wrongAccount=req('/api/full-backup/start',{},null,true);
+  wrongAccount.headers.set('X-ONSPA-Backup-Login','another-user');
+  assert.equal((await fullBackupApi(wrongAccount,env,snapshot)).status,403);
   const file=Buffer.from('original PDF bytes'),key='attachments/file/example.pdf';await c.bucket.put(key,file,{httpMetadata:{contentType:'application/pdf'},customMetadata:{tag:'original'}});
   await c.db.prepare('INSERT INTO file_objects VALUES(?,?,?,?,?,?,?,?,?,?,?)').bind('f1',key,'example.pdf','application/pdf',file.length,'attachments','LSX-1','admin','fixture',sha(file),'ready').run();
   await c.bucket.put('orphan/Windows:invalid?name',Buffer.from('unregistered file'));
