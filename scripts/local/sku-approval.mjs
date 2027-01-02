@@ -1,3 +1,4 @@
+import {retainSkuGroupWrites,groupNotDeletedSql} from '../../lib/sku-groups.mjs';
 import {assignedSkuMasterGrants} from '../../lib/sku-master-user-grants.mjs';
 import { confirmationStatus, usageStatus } from "../../lib/sku-state.mjs";
 import { randomUUID } from "node:crypto";
@@ -109,13 +110,14 @@ export async function requestSku(db, body, session) {
   };
   const saved=JSON.stringify(payload);
   const writeCurrent=record
-    ?db.prepare("UPDATE app_records SET payload=?,updated_by=?,updated_at=? WHERE entity='sku' AND record_key=? AND payload=?").bind(saved,session.login,now,key,record.payload)
-    :db.prepare("INSERT INTO app_records(entity,record_key,payload,updated_by,updated_at) VALUES('sku',?,?,?,?) ON CONFLICT(entity,record_key) DO NOTHING").bind(key,saved,session.login,now);
+    ?db.prepare("UPDATE app_records SET payload=?,updated_by=?,updated_at=? WHERE entity='sku' AND record_key=? AND payload=? AND "+groupNotDeletedSql).bind(saved,session.login,now,key,record.payload,proposed.group||'')
+    :db.prepare("INSERT INTO app_records(entity,record_key,payload,updated_by,updated_at) SELECT 'sku',?,?,?,? WHERE "+groupNotDeletedSql+" ON CONFLICT(entity,record_key) DO NOTHING").bind(key,saved,session.login,now,proposed.group||'');
   const history={sku:key,version:payload.version,changedAt:now,changedBy:session.login,action:"request",before:old,data:payload};
   const result=await db.batch([
     writeCurrent,
     db.prepare("INSERT INTO app_records(entity,record_key,payload,updated_by,updated_at) SELECT 'sku_history',?,?,?,? WHERE changes()=1")
       .bind(randomUUID(),JSON.stringify(history),session.login,now),
+    ...retainSkuGroupWrites(db,old||body.currentData,key,saved,session.login,now),
   ]);
   if(result[0].meta.changes!==1)throw new PlanError("SKU vừa được người khác sửa. Tải lại và đối chiếu.",409);
   return { ok: true, payload };

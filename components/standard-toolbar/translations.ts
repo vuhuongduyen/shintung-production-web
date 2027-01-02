@@ -291,3 +291,9 @@ Object.assign(chinese,{"Đang đọc và lưu file…":"正在讀取並儲存檔
 
 Object.assign(english,{'Nhập Excel':'Import Excel'});
 Object.assign(chinese,{'Nhập Excel':'匯入 Excel'});
+
+Object.assign(english,{'Nhóm sản phẩm':'Product groups','Thêm nhóm':'Add group','Tên nhóm sản phẩm':'Product group name','Hủy nhập':'Cancel entry','Tải lại':'Reload','Số SKU':'SKU count','Người tạo':'Created by','Thời gian tạo':'Created at','Nhóm có sẵn trong dữ liệu cũ':'Existing legacy group','Danh mục nhóm':'Group catalog','Nhóm cũ được giữ nguyên tên, không tự gộp hoặc đổi nhóm của SKU. Nhóm mới chỉ thêm tại đây; khi tạo SKU chọn từ danh mục này.':'Existing names and SKU assignments are preserved. Add new groups here and select them when creating SKUs.'});
+Object.assign(chinese,{'Nhóm sản phẩm':'產品組別','Thêm nhóm':'新增組別','Tên nhóm sản phẩm':'產品組別名稱','Hủy nhập':'取消輸入','Tải lại':'重新載入','Số SKU':'SKU 數量','Người tạo':'建立者','Thời gian tạo':'建立時間','Nhóm có sẵn trong dữ liệu cũ':'既有資料組別','Danh mục nhóm':'組別目錄','Nhóm cũ được giữ nguyên tên, không tự gộp hoặc đổi nhóm của SKU. Nhóm mới chỉ thêm tại đây; khi tạo SKU chọn từ danh mục này.':'保留既有組別名稱及 SKU 分類，不自動合併或更名。請在此新增組別，建立 SKU 時從目錄選取。'});
+
+Object.assign(chinese,{"Chuyển nhóm":"變更產品組別","Xóa nhóm":"刪除產品組別","Xác nhận xóa":"確認刪除"});
+Object.assign(english,{"Chuyển nhóm":"Change group","Xóa nhóm":"Delete group","Xác nhận xóa":"Confirm deletion"});

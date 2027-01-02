@@ -20,7 +20,13 @@ export default function SkuListImport({onBack,onSaved}:{onBack:()=>void;onSaved:
     try {
       if(!source.trim())throw Error('Nhập tên file nguồn.');
       const parsed=parseSkuList(text);if(!parsed.length)throw Error('Nhập danh sách SKU.');
-      const missing=missingSkuRows(parsed,await catalog());setRows(missing);
+      const missing:Row[]=missingSkuRows(parsed,await catalog());
+      const groupResponse=await apiFetch('/api/sku-groups',{cache:'no-store'}),groupData=await groupResponse.json();
+      if(!groupResponse.ok)throw Error(groupData.error||'Không tải được danh mục nhóm.');
+      const allowedGroups=new Set(groupData.groups.map((item:{name:string})=>item.name));
+      const invalid=missing.filter(row=>!allowedGroups.has(row.group));
+      if(invalid.length)throw Error(`Chưa thể thêm SKU: ${invalid.map(row=>`${row.code}: nhóm “${row.group||'(trống)'}”`).join('; ')} chưa có trong danh mục. Chọn đúng tên nhóm đã có hoặc tạo nhóm tại Nhóm sản phẩm trước, rồi kiểm tra lại danh sách.`);
+      setRows(missing);
       setMessage(`${parsed.length} mã nguồn; ${missing.length} mã cần thêm. ${parsed.length-missing.length} mã đã tồn tại được giữ nguyên.`);
     }catch(e){setRows(null);setMessage(e instanceof Error?e.message:'Không đối chiếu được.');}
     finally{lock.current=false;setBusy(false);}

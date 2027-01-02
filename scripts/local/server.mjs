@@ -1,3 +1,4 @@
+import {readSkuGroups,createSkuGroup,deleteSkuGroup,moveSkuGroup,requireSkuGroup} from '../../lib/sku-groups.mjs';
 import {engineResponse} from './engine-reads.mjs';
 import {productionUnassignedReminder} from './production-unassigned-alert.mjs';
 import {commitRecordWithAudit} from '../../lib/record-mutation-audit.mjs';
@@ -87,6 +88,8 @@ export function localTestPlugin(testOptions = {}){
      if(url.pathname==='/api/storage-export')return send(200,await createExport(connection.db,connection.bucket,input.kind,session.login));
      return send(404,{error:'Unknown storage endpoint'});
     }
+    const localGroupCatalog=async()=>(await connection.db.prepare("SELECT payload FROM app_records WHERE entity='sku'").all()).results.map(r=>JSON.parse(r.payload));
+    if(url.pathname==='/api/sku-groups'&&req.method==='GET'){if(!authenticated)return send(401,{error:'Vui lòng đăng nhập.'});return send(200,{groups:await readSkuGroups(connection.db,await localGroupCatalog()),permissions:{view:true,create:true,remove:true,move:true}});}
     if(url.pathname==='/api/sku-capabilities'&&req.method==='GET')return send(200,{canConfirm:await skuCapability(connection.db,authenticated?session:null)});
     if(url.pathname==='/api/capacity'&&req.method==='GET')return send(200,url.searchParams.get('requests')==='1'?{requests:await listCapacityRequests(connection.db,authenticated?{...session,isAdmin:true}:null)}:url.searchParams.get('bootstrap')==='1'?await readLatestCapacity(connection.db,authenticated?{...session,isAdmin:true}:null):url.searchParams.get('latest')==='1'?{week:await latestCapacityWeek(connection.db,authenticated?{...session,isAdmin:true}:null)}:await readCapacity(connection.db,url.searchParams.get('week'),authenticated?{...session,isAdmin:true}:null));
     if(url.pathname==='/api/employees'&&req.method==='GET')return send(200,await readEmployees(connection.db,authenticated?{...session,isAdmin:true}:null));
@@ -157,7 +160,9 @@ export function localTestPlugin(testOptions = {}){
     if(url.pathname==='/api/production-workflow')return send(200,await mutateProductionWorkflow(connection.db,body,authenticated?{...session,isAdmin:true}:null));
     if(url.pathname==='/api/engine-run')return send(200,await saveEngine(connection.db,body,authenticated?session:null));
     if(url.pathname==='/api/sku-confirm')return send(200,await confirmSkus(connection.db,body,authenticated?session:null));
-    if(url.pathname==='/api/sku-request')return send(200,await requestSku(connection.db,body,authenticated?session:null));
+    if(url.pathname==='/api/sku-groups'){if(!['create','delete'].includes(body.action))return send(422,{error:'Thao tác nhóm không hợp lệ.'});return send(200,await (body.action==='delete'?deleteSkuGroup:createSkuGroup)(connection.db,body,authenticated?session:null,await localGroupCatalog()));}
+    if(url.pathname==='/api/sku-group-change')return send(200,await moveSkuGroup(connection.db,body,session,await localGroupCatalog()));
+    if(url.pathname==='/api/sku-request'){requireSkuGroup(body.payload?.group,await readSkuGroups(connection.db,await localGroupCatalog()));return send(200,await requestSku(connection.db,body,authenticated?session:null));}
     if(url.pathname==='/api/labor-hours'){
      if(!authenticated)return send(401,{error:'Đăng nhập tài khoản TEST để lưu dữ liệu.'});
      const sku=String(body.sku||'').trim().toUpperCase(),value=Number(body.laborHour),mode=body.mode==='edit'?'edit':'create',reason=String(body.reason||'').trim(),note=String(body.note||'').trim(),source=body.source==='PDF'?'PDF':'Nhập trực tiếp';

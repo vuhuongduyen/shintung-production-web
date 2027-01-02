@@ -1,0 +1,9 @@
+# Danh mục nhóm sản phẩm — 02/01/2027
+
+- SKU Master có nút **Nhóm sản phẩm** mở danh mục riêng, gồm tên, số SKU, nguồn, người/thời gian tạo. Không thêm quyền tài khoản: xem theo quyền SKU Master, thêm nhóm theo quyền Thêm SKU Master; Admin được dùng đầy đủ.
+- SKU mới chỉ chọn tên chính xác từ danh mục. Chuyển nhóm là thao tác riêng theo quyền Sửa SKU Master, có hiệu lực ngay, giữ trạng thái xác nhận và toàn bộ thuộc tính khác, cập nhật cả currentData nếu có; lịch sử ghi trước/sau/người/thời gian. Biểu mẫu sửa thông tin khóa nhóm và hướng dẫn dùng Chuyển nhóm. Backend kiểm tra lại; danh sách dán kiểm tra toàn bộ nhóm trước khi bắt đầu thêm. Đồng bộ vào MAIN vốn bị chặn, không mở thêm đường nhập.
+- Tên cũ được đọc nguyên trạng từ danh mục SKU hiện hữu (kể cả nguồn legacy/currentData). Không tự gộp, đổi dấu, cắt khoảng trắng hay cập nhật SKU/giờ công trên thao tác mở menu.
+- Nhóm mới lưu độc lập trong D1 `app_records`, entity `sku_group`, có người tạo/thời gian và audit. Khi nhân viên sửa SKU, tên nhóm cũ được giữ thành bản ghi riêng trong cùng transaction để không mất nhóm khi SKU cuối cùng chuyển đi. Không reset, seed, migration hoặc sửa binding DB/FILES.
+- Nhóm mới chống trùng sau chuẩn hóa chữ hoa/thường, dấu tiếng Việt và khoảng trắng. Nhóm cũ có tên gần giống vẫn hiển thị riêng và giữ nguyên liên kết. Hai yêu cầu đồng thời cùng tên chỉ tạo một nhóm.
+- Có Xóa nhóm theo quyền Xóa SKU Master, cần xác nhận và chỉ cho xóa nhóm không còn SKU tham chiếu (kể cả chờ xác nhận/đã hủy). Xóa mềm có audit; không xóa SKU. Chống race giữa xóa nhóm và gán SKU. Không đổi tên/gộp nhóm. Lịch sử cũ không có người tạo nhóm riêng thì hiển thị dấu —, không lấy người xác nhận SKU làm người tạo nhóm.
+- Thay đổi làm trong nhánh/PR riêng, không ghép PR88. Chỉ thử với D1/R2 và UI giả lập; chưa triển khai, chưa nghiệm thu trình duyệt desktop/mobile.

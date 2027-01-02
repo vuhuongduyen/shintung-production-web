@@ -92,6 +92,15 @@ test('menu callbacks, disabled and permission props retain the approved v807 sna
  for(const {file,...expected}of baseline.files){
   let source=read(file);
   if(file==='app/page.tsx'){
+   const groupsAction='toolbarConfig.action({onClick:()=>setSkuGroupsOpen(true)},"Nhóm sản phẩm",true,"action"),';
+   assert.equal(source.split(groupsAction).length-1,1,'one explicit product group catalog action');
+   source=source.replace(groupsAction,'');
+   const moveAction='toolbarConfig.action({onClick:()=>setSkuGroupChangeOpen(true),disabled:!selected||isMasterCancelled(selected)||skuGroupState.loading},"Chuyển nhóm",skuGroupState.canMove,"action"),';
+   assert.equal(source.split(moveAction).length-1,1);source=source.replace(moveAction,'');
+   const groupLoading='disabled={!!editingSku||skuGroupState.loading||!!skuGroupState.error}';
+   assert.equal(source.split(groupLoading).length-1,1,'group selector waits for authoritative catalog');
+   source=source.replace(groupLoading,'');
+
    // PR36 intentionally flushes and hides the saved display on logout. Keep the
    // v807 fingerprint for every other callback/permission/disabled expression.
    const logoutPersistence='                  await productionDisplayStore.settled();\n                  productionDisplayStore.suspend();\n';

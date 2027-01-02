@@ -101,7 +101,14 @@ test('Site APIs use trusted identity, isolate bindings, retain D1/R2 data and ne
   const capacityResponse=await(await call('/api/capacity?week=2026-09-21')).json();assert.equal(capacityResponse.rows.length,2);assert.equal(capacityResponse.rows[0].status,'Nháp');
   assert.equal((await call('/api/system/r2-healthcheck')).status,200);
   assert.equal((await call('/api/sku-request',{key:'TEST-SITE',payload:{code:'TEST-SITE',name:'Fixture'}},'viewer@example.test')).status,403);
-  assert.equal((await call('/api/sku-request',{key:'TEST-SITE',payload:{code:'TEST-SITE',name:'Fixture',createdBy:'spoof'}})).status,200);
+  const beforeGroupRead=await records(c.db);
+  const groupRead=await(await call('/api/sku-groups')).json();assert.ok(groupRead.groups.length>0);assert.equal(groupRead.permissions.create,true);
+  assert.deepEqual(await records(c.db),beforeGroupRead,'group reads never initialize or rewrite data');
+  assert.equal((await call('/api/sku-groups',{action:'create',name:'TEST GROUP'},'viewer@example.test')).status,403);
+  assert.equal((await call('/api/sku-groups',{action:'create',name:'TEST GROUP'})).status,200);
+  assert.equal((await call('/api/sku-groups',{action:'create',name:' test   group '})).status,409);
+  assert.equal((await call('/api/sku-request',{key:'TEST-BAD-GROUP',payload:{code:'TEST-BAD-GROUP',name:'Fixture',group:'Missing group'}})).status,422);
+  assert.equal((await call('/api/sku-request',{key:'TEST-SITE',payload:{code:'TEST-SITE',name:'Fixture',group:'TEST GROUP',createdBy:'spoof'}})).status,200);
   const pending=(await records(c.db)).find(r=>r.entity==='sku'&&r.record_key==='TEST-SITE');
   assert.equal((await call('/api/engine-run',{payload:{week:'2026-09-14',rows:[{sku:'TEST-SITE'}],metrics:[]}})).status,409);
   assert.equal((await call('/api/sku-confirm',{items:[{key:pending.record_key,updatedAt:pending.updated_at}]})).status,200);

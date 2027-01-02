@@ -1,3 +1,4 @@
+import {readSkuGroups,createSkuGroup,deleteSkuGroup,moveSkuGroup,requireSkuGroup,skuGroupPermissions} from '../lib/sku-groups.mjs';
 import {prepareUserEdit,userWrite} from './user-login-id.mjs';
 import {assignedSkuMasterGrants} from '../lib/sku-master-user-grants.mjs';
 import {closeLegacyReport} from '../scripts/local/production-legacy-close.mjs';
@@ -277,6 +278,7 @@ async function handleSiteApi(request,env,timing){
    const referenced=await readLaborReferences(productionDb,workflow,env.LABOR_RATE_OMISSIONS_JSON,env.LABOR_RATE_SNAPSHOT_ID,env.LABOR_RATE_WARNING_SUPPRESSIONS_JSON);
    return json({...(workspaceRead?workspaceDisplayWorkflow(referenced):referenced),...(activation.policy?{dailyOutputPolicy:activation.policy}:{}),reportingHold:productionReportingHold(url.hostname),canCancelReportingDay:actor.isAdmin&&!actor.line,rights:{...workflow.rights,examples:actor.isAdmin&&!actor.line},examples:examples?await readExampleSet(productionDb):null});
   }
+  if(path==='/api/sku-groups'&&request.method==='GET'){if(!skuGroupPermissions(actor).view)return json({error:'Không có quyền xem nhóm sản phẩm.'},403);return json({groups:await readSkuGroups(env.DB,await loadCatalog()),permissions:skuGroupPermissions(actor)});}
   if(path==='/api/records'&&request.method==='GET'){
    const entity=url.searchParams.get('entity');if(!entities.has(entity))return json({error:'Hạng mục không hợp lệ'},400);
    if(entity==='production_report')return json({error:'Xem báo công qua API có giới hạn quyền theo Line.'},409);
@@ -537,8 +539,10 @@ async function handleSiteApi(request,env,timing){
    if(!canWrite(actor,'Production Engine'))return json({error:'Không có quyền cập nhật dữ liệu tuần'},403);
    return json(await saveEngine(env.DB,body,{...actor,catalog:await loadCatalog()}));
   }
+  if(path==='/api/sku-groups'){if(!['create','delete'].includes(body.action))return json({error:'Thao tác nhóm không hợp lệ.'},422);return json(await (body.action==='delete'?deleteSkuGroup:createSkuGroup)(env.DB,body,actor,await loadCatalog()));}
   if(path==='/api/sku-confirm')return json(await confirmSkus(env.DB,body,actor));
-  if(path==='/api/sku-request'){if(!canWrite(actor,'SKU Master'))return json({error:'Không có quyền yêu cầu SKU'},403);const catalog=await loadCatalog();return json(await requestSku(env.DB,{...body,currentData:catalog.find(r=>r.key===String(body.key||'').trim().toUpperCase())?.payload||null},actor));}
+  if(path==='/api/sku-group-change')return json(await moveSkuGroup(env.DB,body,actor,await loadCatalog()));
+  if(path==='/api/sku-request'){if(!canWrite(actor,'SKU Master'))return json({error:'Không có quyền yêu cầu SKU'},403);const catalog=await loadCatalog();requireSkuGroup(body.payload?.group,await readSkuGroups(env.DB,catalog));return json(await requestSku(env.DB,{...body,currentData:catalog.find(r=>r.key===String(body.key||'').trim().toUpperCase())?.payload||null},actor));}
   if(path!=='/api/records')return json({error:'API không hỗ trợ'},404);
   if(!entities.has(body.entity)||!body.key||!body.payload||typeof body.payload!=='object')return json({error:'Dữ liệu không hợp lệ'},400);
   if(['bom','bom_change'].includes(body.entity))return json({error:'Sử dụng API nghiệp vụ BOM để kiểm soát phê duyệt và lịch sử.'},409);
