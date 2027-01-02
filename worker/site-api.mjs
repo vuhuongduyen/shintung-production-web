@@ -12,6 +12,7 @@ import {decideDailyWithdrawal} from '../scripts/local/production-warehouse-withd
 import {readLegacyPreservation} from '../scripts/local/production-legacy-preservation.mjs';
 import {dailyAttendanceActions} from '../lib/production-report-model.mjs';
 import {reviewDailyOutput} from '../scripts/local/production-daily-review.mjs';
+import {saveLaborPdfSource,laborPdfReference} from '../lib/labor-pdf-source.mjs';
 import {buildLaborHoursRevision,laborBusinessDate} from '../lib/labor-hours-revision.mjs';
 import {isDailyOutput,dailyOutputTotals} from '../lib/production-daily-output.mjs';
 import {readDailyOrderReports,readDailyOutputPolicy,quantityBaselineForOrder} from '../scripts/local/production-daily-output.mjs';
@@ -112,7 +113,7 @@ const syncPayloadGroups=(payload,groups)=>Array.isArray(payload)?payload.map(row
 const hasGrant=(actor,label,actions=[])=>actor.isAdmin||actor.grants.some(grant=>{const value=normalized(grant);return value.includes(normalized(label))&&(!actions.length||actions.some(action=>normalized(String(grant).split('/').at(-1))===normalized(action)));});
 const canWrite=(actor,label)=>!!label&&hasGrant(actor,label,['Thêm','Sửa','Xác nhận','Hủy xác nhận','Chốt','Lưu','Nhập','Cập nhật','Tạo','Xóa','Hủy']);
 const entityLabel=entityPermissionMenu;
-const fileModuleLabel=m=>({'base-forecast':'Kế hoạch sản xuất / Base_forecast','demand-event':'Kế hoạch sản xuất / Demand_event',warehouse:'Quản lý kho',bom:'Cấu trúc thành phẩm'}[m]);
+const fileModuleLabel=m=>({'labor-hours':'Dữ liệu cơ bản / Giờ công','base-forecast':'Kế hoạch sản xuất / Base_forecast','demand-event':'Kế hoạch sản xuất / Demand_event',warehouse:'Quản lý kho',bom:'Cấu trúc thành phẩm'}[m]);
 const fileAllowed=(actor,module,write=false)=>actor.isAdmin||Boolean(fileModuleLabel(module)&&hasGrant(actor,fileModuleLabel(module),write?['Thêm','Sửa']:['Xem']));
 const entityReadLabel=e=>['users','permissions','departments','department_permissions','versions','admin_audit'].includes(e)?'ADMIN':e==='sku'||e==='sku_history'?'Dữ liệu cơ bản / SKU Master':e.startsWith('leadtime')?'Dữ liệu cơ bản / Leadtime':e.startsWith('safety')?'Dữ liệu cơ bản / Quy tắc Safety Days':e.startsWith('labor_hours')?'Dữ liệu cơ bản / Giờ công':e.startsWith('warehouse')||e.startsWith('inventory')?'Quản lý kho':e.startsWith('bom')?'Cấu trúc thành phẩm':e==='forecast'||e==='forecast_import_history'?'Kế hoạch sản xuất / Base_forecast':e==='demand_event'?'Kế hoạch sản xuất / Demand_event':e.startsWith('production_engine')?'Kế hoạch sản xuất / Production_engine':e.startsWith('production_plan')?'Kế hoạch sản xuất / Production_plan':e.startsWith('in_transit')?'Kế hoạch sản xuất / In_transit':'Quản lý sản xuất';
 const laborFallback=(actor,actions)=>hasGrant(actor,'Dữ liệu cơ bản / SKU Master',actions);
@@ -326,8 +327,13 @@ async function handleSiteApi(request,env,timing){
    }
    return json({records:rows.map(r=>({key:r.record_key,payload:JSON.parse(r.payload),updatedBy:r.updated_by,updatedAt:r.updated_at,revision:r.revision}))});
   }
+  if(path==='/api/labor-pdf-sources'&&request.method==='GET'){
+   if(!fileAllowed(actor,'labor-hours'))return json({error:'Không có quyền xem PDF Giờ công.'},403);
+   const files=(await env.DB.prepare("SELECT file_id,original_name,record_id,uploaded_by,uploaded_at,size FROM file_objects WHERE module='labor-hours' AND status='ready' ORDER BY uploaded_at DESC").all()).results;
+   return json({files});
+  }
   if(path.startsWith('/api/storage')){
-   if(!actor.isAdmin&&!['base-forecast','demand-event','warehouse','bom'].some(m=>fileAllowed(actor,m)))return json({error:'Không có quyền truy cập tệp.'},403);
+   if(!actor.isAdmin&&!['base-forecast','demand-event','warehouse','bom','labor-hours'].some(m=>fileAllowed(actor,m)))return json({error:'Không có quyền truy cập tệp.'},403);
    if(path==='/api/storage'&&request.method==='GET'){
     const counts=(await env.DB.prepare('SELECT entity,count(*) AS count FROM app_records GROUP BY entity').all()).results;
     const files=(await env.DB.prepare('SELECT * FROM file_objects ORDER BY uploaded_at DESC').all()).results;
@@ -355,6 +361,10 @@ async function handleSiteApi(request,env,timing){
   if(path==='/api/linked-records')return json(await commitLinkedRecords(env.DB,body,actor,{authorize:entity=>hasMenuPermission(actor,entityLabel(entity),['Thêm','Sửa','Xác nhận','Hủy xác nhận','Hủy','Xóa','Lưu']),transform:attributeChanges,catalog:await loadCatalog()}));
   if(path==='/api/sku-transfer')return json(await skuTransfer(env.DB,actor,body,await loadCatalog(),false));
   if(path==='/api/basic-master-cancel')return json(await cancelBasicMaster(env.DB,body,actor));
+  if(path==='/api/labor-pdf-sources'){
+   if(!fileAllowed(actor,'labor-hours',true))return json({error:'Không có quyền lưu PDF Giờ công. Nhờ Admin kiểm tra quyền Thêm/Sửa Giờ công.'},403);
+   try{return json({file:await saveLaborPdfSource(env.DB,env.FILES,body,actor.login)});}catch(e){return json({error:e.message},e.status||500);}
+  }
   if(path==='/api/labor-hours'){
    const canManage=canWrite(actor,'Dữ liệu cơ bản / Giờ công')||canWrite(actor,'Dữ liệu cơ bản / SKU Master');
    if(!canManage)return json({error:'Không có quyền cập nhật Giờ công.'},403);
@@ -369,9 +379,10 @@ async function handleSiteApi(request,env,timing){
    if(mode==='edit'&&!old)return json({error:'SKU chưa có Giờ công/SP để sửa.'},409);
    if(!Number.isInteger(body.expectedVersion)||body.expectedVersion!==Number(old?.version||0))
     return json({error:conflictMessage,current:old,updatedBy:old?.updatedBy||null,updatedAt:old?.updatedAt||null},409);
+   let sourceFile=null;try{sourceFile=await laborPdfReference(env.DB,env.FILES,body.sourceFileId);if(sourceFile&&(source!=='PDF'||sourceFile.effectiveFrom!==body.effectiveFrom))return json({error:'Ngày hiệu lực không khớp PDF gốc. Chọn lại file và ngày hiệu lực.'},409);}catch(e){return json({error:e.message},e.status||409);}
    const rateSource=await readLaborRateSource(env.DB,sku);
    const now=new Date().toISOString();let current,history;
-   try{({current,history}=buildLaborHoursRevision({old,sku,value,effectiveFrom:body.effectiveFrom,legacyVersions:rateSource.menu?.resolvedRateVersions||[],note,source,reason,actor:actor.login,now,mode}));}catch(e){return json({error:e.message},e.status||409);}
+   try{({current,history}=buildLaborHoursRevision({old,sku,value,effectiveFrom:body.effectiveFrom,legacyVersions:rateSource.menu?.resolvedRateVersions||[],note,source,sourceFile,reason,actor:actor.login,now,mode}));}catch(e){return json({error:e.message},e.status||409);}
    const write=saved
     ?env.DB.prepare('UPDATE app_records SET payload=?,updated_by=?,updated_at=? WHERE entity=? AND record_key=? AND payload=? AND '+rateSource.guards[0].sql).bind(JSON.stringify(current),actor.login,now,'labor_hours',sku,saved.payload,...rateSource.guards[0].args)
     :env.DB.prepare('INSERT INTO app_records(entity,record_key,payload,updated_by,updated_at) SELECT ?,?,?,?,? WHERE '+rateSource.guards[0].sql+' ON CONFLICT(entity,record_key) DO NOTHING').bind('labor_hours',sku,JSON.stringify(current),actor.login,now,...rateSource.guards[0].args);

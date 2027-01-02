@@ -15,6 +15,7 @@ import { invalidateLaborPlanCache } from "./production-plan";
 
 import {useMasterCancellation} from "./basic-master-cancel";
 import {isMasterCancelled,newestMasterFirst} from "../lib/basic-master.mjs";
+import LaborPdfSources,{LaborPdfButton} from './labor-pdf-sources';
 import LaborHoursImport from './labor-hours-import';
 
 type MasterSku = {
@@ -40,6 +41,7 @@ type LaborRecord = {
   updatedBy?: string;
 };
 type LaborHistory = {
+  sourceFile?: {id:string;name:string}|null;
   id: string;
   sku: string;
   version: number;
@@ -125,6 +127,7 @@ export default function LaborHoursMaster({
   language: "vi" | "zh" | "en";
   onListReset: () => void;
 }) {
+  const [filesOpen,setFilesOpen]=useState(false);
   const dataRevision = useDataRefresh(['labor_hours']);
   const [records, setRecords] = useState<LaborRecord[]>(
       () => laborRecordsCache || [],
@@ -375,6 +378,7 @@ export default function LaborHoursMaster({
       setBusy(false);
     }
   };
+  if(filesOpen)return <main className="workspace"><LaborPdfSources onClose={()=>setFilesOpen(false)}/></main>;
   if(importOpen)return <main className="workspace labor-hours-workspace"><LaborHoursImport masterSkus={masterSkus} onClose={()=>setImportOpen(false)} onSaved={async()=>{await load(true);invalidateLaborPlanCache();}}/></main>;
   return (
     <main className="workspace labor-hours-workspace">
@@ -384,6 +388,7 @@ export default function LaborHoursMaster({
       {cancellation.dialog}
       <StandardToolbar name="LaborHoursMaster" items={[toolbar.group([toolbar.group([toolbar.action({"onClick": () => openForm("create")},<>＋ Thêm mới</>, true, "action"),
 toolbar.action({disabled:busy,onClick:()=>setImportOpen(true)},"Cập nhật Giờ công",true,"action"),
+toolbar.action({onClick:()=>setFilesOpen(true)},"File PDF gốc",true,"action"),
 toolbar.action({"disabled": !selected || isMasterCancelled(selectedRecord),"onClick": () => openForm("edit")},<>✎ Sửa
             </>, true, "action"),
 toolbar.action({disabled:!selectedRecord||isMasterCancelled(selectedRecord)||cancellation.busy, disabledExplanation: cancellation.busy ? "Đang xử lý. Vui lòng chờ hoàn tất rồi thử lại." : !selectedRecord ? "Chỉ chọn một dòng phù hợp để thực hiện thao tác." : "Bản ghi này đã hủy.",onClick:()=>selectedRecord&&cancellation.open({entity:"labor_hours",key:selectedRecord.sku,label:"Giờ công",version:selectedRecord.version})},"Hủy",true,"action"),
@@ -732,7 +737,7 @@ toolbar.action({"onClick": () => undefined},<>Tìm kiếm
                       <th>TÊN SẢN PHẨM</th>
                       <th>GIỜ CŨ</th>
                       <th>GIỜ MỚI</th>
-                      <th>LÝ DO</th>
+                      <th>LÝ DO</th><th>PDF GỐC</th>
                       <th>NGƯỜI THAY ĐỔI</th>
                       <th>THỜI GIAN</th>
                     </tr>
@@ -750,7 +755,7 @@ toolbar.action({"onClick": () => undefined},<>Tìm kiếm
                             : formatHour(h.oldLaborHour)}
                         </DataCell>
                         <DataCell>{formatHour(h.newLaborHour)}</DataCell>
-                        <DataCell>{h.reason}</DataCell>
+                        <DataCell>{h.reason}</DataCell><DataCell>{h.sourceFile?<LaborPdfButton id={h.sourceFile.id} name={h.sourceFile.name}/>:"Chưa có file gốc"}</DataCell>
                         <DataCell>{h.actor}</DataCell>
                         <DataCell>{formatTime(h.at)}</DataCell>
                       </tr>
@@ -778,7 +783,7 @@ toolbar.action({"onClick": () => undefined},<>Tìm kiếm
                     </div>
                     <div>
                       <dt>Nguồn</dt>
-                      <dd>{detail.source}</dd>
+                      <dd>{detail.source}{detail.sourceFile&&<LaborPdfButton id={detail.sourceFile.id} name={detail.sourceFile.name}/>}</dd>
                     </div>
                     <div>
                       <dt>Giờ công cũ</dt>
