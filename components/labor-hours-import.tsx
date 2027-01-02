@@ -49,14 +49,14 @@ export default function LaborHoursImport({masterSkus,onClose,onSaved}:{masterSku
     finally {lock.current=false;setBusy(false);if(fileInput.current)fileInput.current.value='';}
   }
   async function readRecords():Promise<RecordRow[]> {
-    const response=await apiFetch('/api/records?entity=labor_hours',{cache:'no-store'});
+    const response=await apiFetch('/api/records?entity=labor_hours',{cache:'no-store'},undefined,{failureFeedback:'inline'});
     const data=await response.json();
     if(!response.ok)throw Error(data.error||'Không thể đọc Giờ công.');
     return data.records.map((row:{payload:RecordRow})=>row.payload);
   }
   function showResult(message:string,success=false) {
     setMessage(success?message:'');setFailure(success?'':message);
-    window.dispatchEvent(new CustomEvent(ACTION_FEEDBACK_EVENT,{detail:{message,kind:success?'success':'error',...(success?{onDismiss:onClose}:{})}}));
+    if(success)window.dispatchEvent(new CustomEvent(ACTION_FEEDBACK_EVENT,{detail:{message,kind:'success',onDismiss:onClose}}));
   }
   async function apply() {
     if(lock.current||!preview||!selectedFile)return;if(!validBusinessDate(effectiveFrom)){setFailure('Chưa lưu được: thiếu ngày hiệu lực. Chọn ngày hiệu lực có căn cứ rồi nhấn Lưu.');return;}lock.current=true;setBusy(true);setFailure('');
@@ -67,7 +67,7 @@ export default function LaborHoursImport({masterSkus,onClose,onSaved}:{masterSku
       if(!savedSource){
         setMessage('Đang lưu PDF gốc…');
         const base64=await new Promise<string>((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result).split(',')[1]);reader.onerror=()=>reject(Error('Không đọc được tệp gốc. Chọn lại PDF.'));reader.readAsDataURL(selectedFile);});
-        const response=await apiFetch('/api/labor-pdf-sources',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({uploadId:uploadId.current,name:selectedFile.name,effectiveFrom,base64})});
+        const response=await apiFetch('/api/labor-pdf-sources',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({uploadId:uploadId.current,name:selectedFile.name,effectiveFrom,base64})},undefined,{failureFeedback:'inline'});
         const data=await response.json();if(!response.ok)throw Error(data.error||'Chưa lưu được PDF gốc. Kiểm tra kết nối rồi thử lại.');
         savedSource=data.file;setStoredFile(data.file);
       }
@@ -75,7 +75,7 @@ export default function LaborHoursImport({masterSkus,onClose,onSaved}:{masterSku
       // for each row and writes its history/audit under the signed-in web user.
       for(const row of preview.changes) {
         setMessage(`Đang lưu ${saved+1}/${preview.changes.length}: ${row.sku}`);
-        const response=await apiFetch('/api/labor-hours',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({mode:row.old?'edit':'create',sku:row.sku,laborHour:row.laborHour,expectedVersion:row.old?.version||0,note:row.old?.note||'',reason:`Đối chiếu PDF: ${source.trim()}`,source:'PDF',sourceFileId:savedSource!.file_id,effectiveFrom})});
+        const response=await apiFetch('/api/labor-hours',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({mode:row.old?'edit':'create',sku:row.sku,laborHour:row.laborHour,expectedVersion:row.old?.version||0,note:row.old?.note||'',reason:`Đối chiếu PDF: ${source.trim()}`,source:'PDF',sourceFileId:savedSource!.file_id,effectiveFrom})},undefined,{failureFeedback:'inline'});
         const data=await response.json();
         if(!response.ok){
           if(response.status===401||response.status===403||response.status>=500)throw Error(`${row.sku}: ${data.error||'Không thể lưu.'}`);
