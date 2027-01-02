@@ -12,6 +12,7 @@ class File {
  }
 }
 class Folder {
+ async isSameEntry(other){return other===this;}
  kind='directory';items=new Map();
  constructor(name){this.name=name;}
  values(){return this.items.values();}
@@ -19,6 +20,7 @@ class Folder {
   assert.ok(!name.includes('/')&&name!=='..');
   if(!this.items.has(name)&&options?.create)this.items.set(name,new type(name));
   const item=this.items.get(name);
+  if(!item)throw new DOMException('missing','NotFoundError');
   if(!(item instanceof type))throw Error('missing or wrong type');
   return item;
  }
@@ -157,9 +159,15 @@ test('controller schedules catch-up, isolates login and does not queue a second 
  nav.onLine=true;
  w.dispatchEvent(new Event('online'));
  await flush();assert.equal(requests,6);
+ await retry.execute('enableCleanup');
+ assert.equal(saved.get('admin').root,root);
+ assert.equal(saved.get('admin').cleanup,true);
+ await retry.execute('disableCleanup');
+ assert.equal(saved.get('admin'),root);
+ assert.equal(state.cleanup,false);
  allowed=false;
  await retry.execute('manual');
- assert.equal(requests,8);
+ assert.equal(requests,13);
  assert.match(state.message,/không còn quyền/);
  await retry.execute('disconnect');
  assert.equal(saved.has('admin'),false);
@@ -201,4 +209,81 @@ test('a verified Windows backup never removes unknown files inside old folders',
  await addWindows(base,0);
  assert.deepEqual(await run(),{existing:true,removed:0,skipped:1});
  assert.ok(old.items.has('HOAN-TAT.json'));
+});
+
+import {cleanSources,cleanTransfers} from '../lib/browser-source-cleanup.mjs';
+import {recoverTransfers} from '../lib/browser-full-backup.mjs';
+import {createHash} from 'node:crypto';
+const sha=s=>createHash('sha256').update(s).digest('hex');
+const mkdir=(d,name)=>d.getDirectoryHandle(name,{create:true});
+function put(d,name,content,lastModified=1){
+ const f=d.getFileHandle(name,{create:true});
+ f.blob=Object.assign(new Blob([content]),{lastModified});
+ return f;
+}
+function sourceFixture(){
+ const root=new Folder('WEBSITE ONSPA'),control=mkdir(root,'_sync'),versions=mkdir(root,'versions');
+ put(control,'sync.lock','');put(control,'backup.lock','');
+ const files=[{path:'lib/app.js',size:4,sha256:sha('data')}];
+ const snapshotId=sha(JSON.stringify(files));
+ function add(parent,name,mtime=1){
+  const dir=mkdir(parent,name);
+  put(mkdir(dir,'lib'),'app.js','data',mtime);
+  put(dir,'_ONSPA_SOURCE.json',JSON.stringify({projectId,files,format:'ONSPA-SOURCE-v1',snapshotId}),mtime);
+  return dir;
+ }
+ const current=add(root,'source');
+ const rows=Array.from({length:6},(_,i)=>add(versions,'2026122'+i+'-080100-'+snapshotId.slice(0,12)+'-aabbcc'));
+ return {root,versions,rows,current,add,control,signal:new AbortController().signal};
+}
+test('keep active source and newest three verified versions, spare changed and unrelated folders',async()=>{
+ const {root,versions,rows,current,signal}=sourceFixture();
+ put(rows[0],'private.txt','private');
+ put(rows[4].getDirectoryHandle('lib'),'app.js','edit');
+ mkdir(versions,'personal');
+ const result=await cleanSources(root,signal);
+ assert.deepEqual(result,{versions:1,temporary:0,skipped:2});
+ assert.deepEqual([...versions.items.keys()],[rows[0],...rows.slice(2)].map(x=>x.name).concat('personal'));
+ assert.equal(root.getDirectoryHandle('source'),current);
+ assert.equal((await cleanSources(root,signal)).versions,0);
+});
+test('Windows sync busy, aborted or corrupt current source preserves all versions',async()=>{
+ const {root,versions,current,control}=sourceFixture();
+ const controller=new AbortController();
+ await assert.rejects(cleanSources(root,AbortSignal.abort()));
+ put(control,'sync.lock','busy');
+ await assert.rejects(cleanSources(root,controller.signal));
+ put(control,'sync.lock','');
+ put(current.getDirectoryHandle('lib'),'app.js','oops');
+ await assert.rejects(cleanSources(root,controller.signal));
+ assert.equal(versions.items.size,6);
+});
+test('only verified stale ONSPA temporary source folders are removed',async()=>{
+ const {root,add,signal}=sourceFixture();
+ const name=i=>'_source-moi-'+String(i).repeat(32);
+ add(root,name(1));
+ add(root,name(2),Date.now());
+ put(add(root,name(3)),'my.txt','personal');
+ put(mkdir(mkdir(root,name(4)),'lib'),'app.js','data');
+ add(root,'_source-moi-not-a-guid');
+ const result=await cleanSources(root,signal);
+ assert.equal(result.temporary,2);
+ assert.ok(!root.items.has(name(1))&&!root.items.has(name(4)));
+ assert.ok(root.items.has(name(2))&&root.items.has(name(3))&&root.items.has('_source-moi-not-a-guid'));
+});
+test('abandoned Windows transfers require verified duplicate contents, free lock and old files',async()=>{
+ const {root,control,signal}=sourceFixture(),{base,run}=fixture();
+ const copy=await run();
+ const name=()=> '_dang-tai-'+crypto.randomUUID();
+ const old=mkdir(base,name()),other=mkdir(base,name()),recent=mkdir(base,name());
+ put(mkdir(old,'database'),'database.sql','data');
+ put(mkdir(other,'database'),'database.sql','edit');
+ put(mkdir(recent,'database'),'database.sql','data',Date.now());
+ const clean=()=>recoverTransfers(base,c=>cleanTransfers(root,base,c,signal),signal);
+ put(control,'backup.lock','busy');
+ assert.equal(await clean(),0);
+ put(control,'backup.lock','');
+ assert.equal(await clean(),1);
+ assert.ok(!base.items.has(old.name)&&base.items.has(recent.name)&&base.items.has(other.name));
+ assert.ok(base.items.has(copy.name));
 });
