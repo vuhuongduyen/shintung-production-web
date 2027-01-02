@@ -87,7 +87,7 @@ export default function LaborHoursImport({masterSkus,onClose,onSaved}:{masterSku
       setRecords(refreshed);
       await onSaved();
       if(failures.length||checked.changes.length||checked.skipped) {
-        showResult(`Chưa lưu thành công toàn bộ: đã lưu ${saved} mã. Nguyên nhân: ${failures.join('; ')||`${checked.changes.length} mã còn cần cập nhật; ${checked.skipped} mã không hợp lệ`}. Cách xử lý: kiểm tra từng mã theo hướng dẫn phía trên, sửa SKU Master/file rồi chọn lại PDF để đối chiếu trước khi lưu tiếp.`);
+        showResult(`Chưa lưu thành công toàn bộ: đã lưu ${saved} mã. Nguyên nhân: ${failures.join('; ')||`${checked.changes.length} mã còn cần cập nhật; ${checked.skipped} mã không hợp lệ`}. Cách xử lý: kiểm tra từng mã theo danh sách cảnh báo. Mã chưa có trong SKU Master: đề nghị KHSX tạo mã và xác nhận, sau đó mở lại mục Cập nhật Giờ công, chọn lại PDF và đúng ngày hiệu lực để đối chiếu trước khi lưu tiếp.`);
       } else {
         showResult(`Đã lưu PDF gốc và cập nhật giờ công thành công: ${saved} mã đã lưu. Giữ nguyên ${checked.retained} mã không có trong PDF.${checked.skipped?` Bỏ qua ${checked.skipped} mã không hợp lệ như danh sách đã thông báo; bổ sung SKU Master rồi tải lại PDF để cập nhật các mã này.`:''}`,true);
       }
