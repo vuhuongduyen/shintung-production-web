@@ -1,5 +1,6 @@
 "use client";
 import {useCallback,useEffect,useRef,useState} from 'react';
+import {FeedbackActionButton} from './action-feedback';
 import {apiFetch} from '../lib/data-sync';
 import {StandardToolbar,toolbar} from './standard-toolbar/StandardToolbar';
 import {UiLabel} from './standard-toolbar/UiLabel';
@@ -32,10 +33,10 @@ export default function SkuGroups({state,onBack}:{state:ReturnType<typeof useSku
  toolbar.action({onClick:state.refresh,disabled:busy||state.loading},'Tải lại',true,'action'),
  toolbar.action({onClick:onBack,disabled:busy},'Quay lại',true,'back')
  ]}/>
- {pendingDelete&&<section role="alertdialog" aria-label="Xác nhận xóa nhóm"><p>Xóa nhóm “{pendingDelete}”? Chỉ xóa khi không còn SKU sử dụng. Dữ liệu SKU được giữ nguyên.</p><button className="outline-button" disabled={busy} onClick={remove}>Xác nhận xóa</button> <button className="outline-button" disabled={busy} onClick={()=>setPendingDelete('')}>Quay lại</button></section>}
+ {pendingDelete&&<section role="alertdialog" aria-label="Xác nhận xóa nhóm"><p>Xóa nhóm “{pendingDelete}”? Chỉ xóa khi không còn SKU sử dụng. Dữ liệu SKU được giữ nguyên.</p><FeedbackActionButton className="outline-button" disabled={busy} disabledExplanation="Đang xử lý nhóm sản phẩm. Vui lòng chờ hoàn tất." onClick={remove}>Xác nhận xóa</FeedbackActionButton> <FeedbackActionButton className="outline-button" disabled={busy} disabledExplanation="Đang xử lý nhóm sản phẩm. Vui lòng chờ hoàn tất." onClick={()=>setPendingDelete('')}>Quay lại</FeedbackActionButton></section>}
  {(error||state.error)&&<p role="alert" className="leadtime-form-alert error">{error||state.error}</p>}
  {message&&<p role="status">{message}</p>}
  <p>{state.loading?'Đang tải danh mục…':`${state.groups.length} nhóm sản phẩm`}</p>
- <DataTable className="table-wrap"><table><thead><tr><th><UiLabel>Nhóm sản phẩm</UiLabel></th><th><UiLabel>Số SKU</UiLabel></th><th><UiLabel>Nguồn</UiLabel></th><th><UiLabel>Người tạo</UiLabel></th><th><UiLabel>Thời gian tạo</UiLabel></th>{state.canDelete&&<th><UiLabel>Thao tác</UiLabel></th>}</tr></thead><tbody>{state.groups.map(g=><tr key={g.name}><td>{g.name}</td><td>{g.skuCount}</td><td><UiLabel>{g.source==='legacy'?'Nhóm có sẵn trong dữ liệu cũ':'Danh mục nhóm'}</UiLabel></td><td>{g.createdBy||'—'}</td><td>{g.createdAt?new Date(g.createdAt).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'}):'—'}</td>{state.canDelete&&<td><button className="outline-button" disabled={busy} onClick={()=>{setPendingDelete(g.name);setError('');}}>Xóa nhóm</button></td>}</tr>)}</tbody></table></DataTable>
+ <DataTable className="table-wrap"><table><thead><tr><th><UiLabel>Nhóm sản phẩm</UiLabel></th><th><UiLabel>Số SKU</UiLabel></th><th><UiLabel>Nguồn</UiLabel></th><th><UiLabel>Người tạo</UiLabel></th><th><UiLabel>Thời gian tạo</UiLabel></th>{state.canDelete&&<th><UiLabel>Thao tác</UiLabel></th>}</tr></thead><tbody>{state.groups.map(g=><tr key={g.name}><td>{g.name}</td><td>{g.skuCount}</td><td><UiLabel>{g.source==='legacy'?'Nhóm có sẵn trong dữ liệu cũ':'Danh mục nhóm'}</UiLabel></td><td>{g.createdBy||'—'}</td><td>{g.createdAt?new Date(g.createdAt).toLocaleString('vi-VN',{timeZone:'Asia/Ho_Chi_Minh'}):'—'}</td>{state.canDelete&&<td><FeedbackActionButton className="outline-button" disabled={busy} disabledExplanation="Đang xử lý nhóm sản phẩm. Vui lòng chờ hoàn tất." onClick={()=>{setPendingDelete(g.name);setError('');}}>Xóa nhóm</FeedbackActionButton></td>}</tr>)}</tbody></table></DataTable>
  </section></main>;
 }
