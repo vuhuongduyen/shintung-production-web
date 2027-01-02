@@ -33,7 +33,9 @@ function sessionResponse(response:Response,generation:number):Response {
 let pendingWrites = 0;
 export function hasPendingWrites() { return pendingWrites > 0; }
 
-export async function sessionFetch(input:RequestInfo|URL,init?:RequestInit):Promise<Response>{
+export type ApiFeedbackOptions = {failureFeedback?: 'inline'};
+// Callers opting in must render actionable errors in their own visible region.
+export async function sessionFetch(input:RequestInfo|URL,init?:RequestInit,feedback?:ApiFeedbackOptions):Promise<Response>{
  if(typeof window==='undefined')return globalThis.fetch(input,init);
  const generation=sessionGeneration;
  const method=(init?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
@@ -60,11 +62,11 @@ export async function sessionFetch(input:RequestInfo|URL,init?:RequestInit):Prom
    let expectedPlanConfirmation=false;
    if(requestPath==='/api/production-plan'&&response.status===409){try{expectedPlanConfirmation=(await response.clone().json()).error==='dailyCapacityConfirmation';}catch{/* Ordinary error handling remains below. */}}
    if(auditContext&&!response.ok)recordClientAttempt({outcome:'ui-blocked',operation:auditContext.operation,...auditContext,httpStatus:response.status,validationMessage:expectedPlanConfirmation?'Chờ KHSX xác nhận xếp vượt giờ khả dụng':mutationFailureMessage(response.status)});
-   if(!inlineCancellation&&!expectedPlanConfirmation&&userAction&&feedbackScope===actionFeedbackScope()&&!response.ok)notifyActionFailure(mutationFailureMessage(response.status),undefined,undefined,false,feedbackScope,!auditContext);
+   if(feedback?.failureFeedback!=='inline'&&!inlineCancellation&&!expectedPlanConfirmation&&userAction&&feedbackScope===actionFeedbackScope()&&!response.ok)notifyActionFailure(mutationFailureMessage(response.status),undefined,undefined,false,feedbackScope,!auditContext);
    return response;
  } catch(error) {
    if(auditMutation&&generation===sessionGeneration&&!(error instanceof Error&&error.name==='AbortError')&&!init?.signal?.aborted)recordClientAttempt({outcome:'network-unknown',operation:auditContext?.operation||'Gửi yêu cầu ghi dữ liệu',...auditContext});
-   if(!inlineCancellation&&userAction&&feedbackScope===actionFeedbackScope()&&generation===sessionGeneration&&!(error instanceof Error&&error.name==='AbortError')&&!init?.signal?.aborted)notifyActionFailure('Không thể kết nối để hoàn tất thao tác. Kiểm tra danh sách đã lưu trước khi thử lại.',undefined,undefined,false,feedbackScope,!auditContext);
+   if(feedback?.failureFeedback!=='inline'&&!inlineCancellation&&userAction&&feedbackScope===actionFeedbackScope()&&generation===sessionGeneration&&!(error instanceof Error&&error.name==='AbortError')&&!init?.signal?.aborted)notifyActionFailure('Không thể kết nối để hoàn tất thao tác. Kiểm tra danh sách đã lưu trước khi thử lại.',undefined,undefined,false,feedbackScope,!auditContext);
    throw error;
  } finally {
    if (mutation) pendingWrites--;
@@ -190,12 +192,12 @@ const routeEntities: Record<string, string> = {
   '/api/production-report': 'production_report', '/api/engine-run': 'production_engine',
   '/api/bom-bulk': 'bom_change', '/api/bom-change': 'bom_change', '/api/bom': 'bom', '/api/forecast-import': 'forecast', '/api/inventory-import': 'inventory_snapshot',
 };
-export async function apiFetch(input: RequestInfo | URL, init?: RequestInit, changeSource?: object): Promise<Response> {
+export async function apiFetch(input: RequestInfo | URL, init?: RequestInit, changeSource?: object, feedback?:ApiFeedbackOptions): Promise<Response> {
   const method=(init?.method || (input instanceof Request ? input.method : 'GET')).toUpperCase();
   const path = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
       typeof window === 'undefined' ? 'http://localhost' : window.location.origin).pathname;
   const cacheable=['/api/records','/api/in-transit','/api/production-workflow','/api/capacity','/api/production-plan','/api/pending-approvals','/api/sku-capabilities'].includes(path);
-  const response = method==='GET' && cacheable && typeof input==='string' ? await sharedRead(input,init) : await sessionFetch(input, init);
+  const response = method==='GET' && cacheable && typeof input==='string' && feedback?.failureFeedback!=='inline' ? await sharedRead(input,init) : await sessionFetch(input, init, feedback);
   if (response.ok && (init?.method || 'GET').toUpperCase() !== 'GET') {
     const path = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url,
       typeof window === 'undefined' ? 'http://localhost' : window.location.origin).pathname;

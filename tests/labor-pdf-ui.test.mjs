@@ -1,7 +1,9 @@
-import test,{after} from 'node:test';import assert from 'node:assert/strict';import {createServer} from 'vite';import {JSDOM} from 'jsdom';
+import test,{after,afterEach} from 'node:test';import assert from 'node:assert/strict';import {createServer} from 'vite';import {JSDOM} from 'jsdom';
 const dom=new JSDOM('<!doctype html><body></body>',{url:'https://synthetic.test'});
 for(const k of ['window','document','HTMLElement','HTMLInputElement','HTMLButtonElement','MutationObserver','CustomEvent','Event','Node','NodeFilter','FileReader','getComputedStyle'])globalThis[k]=dom.window[k];
 globalThis.IS_REACT_ACT_ENVIRONMENT=true;
+const feedbackEvents=[];window.addEventListener('onspa-action-feedback',event=>feedbackEvents.push(event.detail));
+afterEach(()=>{assert.equal(feedbackEvents.filter(event=>event.kind==='error').length,0,'PDF failure must remain inline, without a covering global notice');feedbackEvents.length=0;});
 const React=await import('react');const{act}=React;const{createRoot}=await import('react-dom/client');
 const c=(str,x,y,width=65)=>({str,transform:[1,0,0,10,x,y],width});
 globalThis.__laborItems=[c('MÃ SẢN PHẨM',40,700,80),c('TÊN SẢN PHẨM',180,700),c('GIỜ CÔNG',470,712),c('TIÊU CHUẨN',470,700),c('101CTP010',50,650),c('0.06',480,650)];
