@@ -57,7 +57,8 @@ test('HTTP login, origin guard, durable writes and logout work without any LIVE 
   assert.equal((await request('/api/storage',null,cookie)).status,403);
   assert.equal((await request('/api/records',{entity:'users',key:'test-account',payload:{login:'test-account',role:'Super Admin',active:true}},cookie)).status,403);
   assert.equal((await request('/api/records',row,cookie)).status,400);
-  await request('/api/sku-request',{key:'TEST-HTTP-SKU',payload:{code:'TEST-HTTP-SKU',name:'TEST SKU'}},cookie);
+  await request('/api/sku-groups',{action:'create',name:'TEST HTTP GROUP'},cookie);
+  await request('/api/sku-request',{key:'TEST-HTTP-SKU',payload:{code:'TEST-HTTP-SKU',name:'TEST SKU',group:'TEST HTTP GROUP'}},cookie);
   const pending=(await(await request('/api/records?entity=sku')).json()).records[0];
   assert.equal((await request('/api/records',row,cookie)).status,400);
   assert.equal((await request('/api/sku-confirm',{items:[{key:pending.key,updatedAt:pending.updatedAt}]},cookie)).status,200);

@@ -1,4 +1,6 @@
 "use client";
+import SkuGroupChange from "../components/sku-group-change";
+import SkuGroups,{useSkuGroups} from "../components/sku-groups";
 import {BrowserBackupProvider} from "../components/browser-backup";
 import {LinePlanAccess} from '../components/quick-line-plan';
 import {laborHourNumber,formatLaborHour} from '../lib/labor-hour-display.mjs';
@@ -18500,6 +18502,10 @@ function WorkspaceSession({initialRoute,identity,onIdentity,onNavigate,active,sc
 
   const [addingSku, setAddingSku] = useState(false);
   const [skuListImportOpen,setSkuListImportOpen]=useState(false);
+  const [skuGroupsOpen,setSkuGroupsOpen]=useState(false);
+  const [skuGroupChangeOpen,setSkuGroupChangeOpen]=useState(false);
+  const skuGroupState=useSkuGroups(authenticated&&active&&view==="sku"&&(!activeChild||activeChild==="sku-master"),session?.kind==="account"?session.login:"");
+  useEffect(()=>{if(addingSku)void skuGroupState.refresh();},[addingSku,skuGroupState.refresh]);
   const [editingSku, setEditingSku] = useState<Sku | null>(null);
   const [skuHistory, setSkuHistory] = useState<SkuHistoryVersion[]>([]);
   const [skuHistoryOpen, setSkuHistoryOpen] = useState(false);
@@ -18633,8 +18639,8 @@ function WorkspaceSession({initialRoute,identity,onIdentity,onNavigate,active,sc
   }, [authenticated, active, view, activeChild]);
   const skuCancellation = useMasterCancellation(()=>{setSkuChecked([]);setSelected(null);setSkuCreateError("");});
   const skuGroups = useMemo(
-    () => Array.from(new Set(skuRecords.map((sku) => sku.group))).sort(),
-    [skuRecords],
+    () => Array.from(new Set([...skuRecords.map((sku) => sku.group),...skuGroupState.groups.map(item=>item.name)])).sort(),
+    [skuRecords,skuGroupState.groups],
   );
   const filtered = useMemo(
     () =>
@@ -18797,7 +18803,8 @@ function WorkspaceSession({initialRoute,identity,onIdentity,onNavigate,active,sc
         : sourceLabel === "Gia công"
           ? "Gia công"
           : "Tự sản xuất";
-    const newGroup = String(data.get("group") || "").trim();
+    const newGroup = editingSku ? editingSku.group : String(data.get("group") || "");
+    if(skuGroupState.loading||skuGroupState.error||!skuGroupState.groups.some(item=>item.name===newGroup)){setSkuCreateError("Chọn nhóm đã có trong danh mục Nhóm sản phẩm. Nếu chưa có, đề nghị tạo nhóm trước rồi tải lại danh mục.");return;}
     const hasProcess = sourceLabel === "Tự chế";
     const rawProcesses = data.getAll("processes").map(String).join("/");
     const masterFields = {
@@ -19310,6 +19317,8 @@ function WorkspaceSession({initialRoute,identity,onIdentity,onNavigate,active,sc
             />
           ) : activeChild === "safety-days" ? (
             <SafetyRulesView />
+          ) : skuGroupsOpen ? (
+            <SkuGroups state={skuGroupState} onBack={()=>setSkuGroupsOpen(false)}/>
           ) : (
             <main
               className={`workspace sku-workspace ${addingSku ? "leadtime-form-only" : ""}`}
@@ -19320,6 +19329,7 @@ function WorkspaceSession({initialRoute,identity,onIdentity,onNavigate,active,sc
 
               {skuCancellation.dialog}
               {skuTransferOpen&&<SkuTransfer onClose={()=>setSkuTransferOpen(false)} onSaved={()=>{setSelected(null);void skuApproval.refresh(true);}}/>}
+              {skuGroupChangeOpen&&selected&&<SkuGroupChange key={selected.code} sku={selected} groups={skuGroupState.groups} onClose={()=>setSkuGroupChangeOpen(false)} onSaved={async()=>{await skuApproval.refresh(true);await skuGroupState.refresh();}}/>}
               {skuListImportOpen ? <SkuListImport onBack={()=>setSkuListImportOpen(false)} onSaved={()=>skuApproval.refresh(true)}/> : null}
               {!skuListImportOpen && <StandardToolbar name="Home" items={[toolbarConfig.group([toolbarConfig.group([toolbarConfig.action({"onClick": () => {
                         setEditingSku(null);
@@ -19359,6 +19369,8 @@ toolbarConfig.action({"disabled": !selected || isMasterCancelled(selected), disa
                       }},<>✎ Sửa
                     </>, true, "action"),
 toolbarConfig.action({disabled:!selected||isMasterCancelled(selected)||skuCancellation.busy, disabledExplanation: skuCancellation.busy ? "Đang xử lý dữ liệu. Vui lòng chờ hoàn tất rồi thử lại." : !selected ? "Chọn một dòng trong bảng trước khi thực hiện thao tác." : "SKU này đã bị hủy.",onClick:()=>selected&&skuCancellation.open({entity:"sku",key:selected.code,label:"SKU Master"})},"Hủy",true,"action"),
+toolbarConfig.action({onClick:()=>setSkuGroupsOpen(true)},"Nhóm sản phẩm",true,"action"),
+toolbarConfig.action({onClick:()=>setSkuGroupChangeOpen(true),disabled:!selected||isMasterCancelled(selected)||skuGroupState.loading},"Chuyển nhóm",skuGroupState.canMove,"action"),
 ...(session?.kind==="account"&&session.isAdmin?[toolbarConfig.action({onClick:()=>setSkuTransferOpen(true)},"Đồng bộ SKU",true,"action")]:[]),
 ...(session?.kind==="account"&&session.isAdmin?[toolbarConfig.action({onClick:()=>{setAddingSku(false);setSkuListImportOpen(true);}},"Thêm từ danh sách",true,"action")]:[]),
 toolbarConfig.action({"onClick": () => {
@@ -19572,9 +19584,9 @@ toolbarConfig.action({"onClick": () => {
                             </label>
                             <label>
                               <span>Nhóm sản phẩm / 產品組別 *</span>
-                              <input
+                              <select
                                 name="group"
-                                list="sku-group-options"
+                                disabled={!!editingSku||skuGroupState.loading||!!skuGroupState.error}
                                 required
                                 value={skuCreateGroup}
                                 onChange={(event) => {
@@ -19589,13 +19601,12 @@ toolbarConfig.action({"onClick": () => {
                                     setSkuCreateProcesses([]);
                                   }
                                 }}
-                                placeholder="Chọn hoặc nhập nhóm"
-                              />
-                              <datalist id="sku-group-options">
-                                {skuGroups.map((item) => (
-                                  <option key={item} value={item} />
-                                ))}
-                              </datalist>
+                              >
+                                <option value="">Chọn nhóm sản phẩm</option>
+                                {skuGroupState.groups.map(item=><option key={item.name} value={item.name}>{item.name}</option>)}
+                              </select>
+                              {skuGroupState.error&&<span role="alert">{skuGroupState.error} Đóng biểu mẫu và mở lại để tải lại danh mục.</span>}
+                              <small>Chỉ chọn nhóm đã có. Tạo nhóm mới tại Nhóm sản phẩm trong SKU Master. Để đổi nhóm của SKU hiện có, dùng nút Chuyển nhóm trên thanh chức năng.</small>
                             </label>
                           </div>
                         </fieldset>
